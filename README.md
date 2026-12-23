@@ -11,7 +11,7 @@ cp .env.example .env      # then choose the two passwords
 docker compose up --build
 ```
 
-Open http://localhost:8080 and sign in with your `DEMO_PASSWORD` as one of `admin@`, `planning@`, `production@`, `supplychain@`, `sales@`, `warehouse@`, `quality@` or `finance@demo.local`.
+Open http://localhost:8080 and sign in with your `DEMO_PASSWORD` as one of `admin@`, `planning@`, `production@`, `supplychain@`, `sales@`, `warehouse@`, `quality@`, `maintenance@` or `finance@demo.local`.
 
 **The late-material test:** as admin, open Tedarik (Supply), choose "Tarihi değiştir" on PO-1001, move the date two weeks later and press "Etkisini gör". It lists the orders and jobs that move, their new dates and the lost margin. Nothing is saved until you confirm.
 
@@ -63,6 +63,28 @@ Open http://localhost:8080 and sign in with your `DEMO_PASSWORD` as one of `admi
 - Returned goods wait for a check too, and are not planned as stock until they pass. Finance decides on the credit.
 - Before real use, an accountant must confirm how return invoices and their KDV are recorded.
 
+### Sales prices
+
+- An item can have prices in several currencies, for everyone or for one customer, from a quantity and with dates. A customer's own price goes first, then the asked currency. If only another currency has a price, it is converted at the day's rate.
+
+### Machine maintenance
+
+- Regular maintenance is due after some days, some running hours, or whichever comes first. Its hours, and those of a breakdown, are taken from the line in the production plan. The effect on customer orders is shown before saving.
+- Running hours are the planned hours of finished sub-jobs, not a meter reading.
+
+### Customer relations
+
+- Tickets can be linked to an order, a return and a serial or batch number. A number is only accepted for the customer who received it.
+- Contacts are personal data. They can be deleted, and the log never holds their names, phones or emails.
+
+### Accounting
+
+- Invoices, bills and payments become suggested entries on the Turkish uniform chart of accounts. Finance reviews and enters them. If a document is cancelled or changed, the correction is suggested. The database refuses to change an entry, or to keep one that does not balance.
+- What each customer and supplier owes always equals the money screen, because those accounts cannot be typed by hand.
+- Closing a month works out materials used, cost of production and of sales, currency differences, KDV and advances, then locks the month. Stock is valued at the calculated cost of the last day.
+- Wages, depreciation, rent and bank costs are typed by hand.
+- **These are not official books.** There is no e-Defter and no year-end closing, and entry numbers are not official journal numbers. An accountant must confirm the accounts and the method before real use.
+
 ### Barcodes
 
 - Labels are PDFs. The scan page works with a hand scanner, typing, or a phone camera. Browsers allow the camera only over https (or on localhost).
@@ -89,9 +111,10 @@ dotnet test tests/Erp.Tests      # drops and rebuilds the database erp_test
 
 ## Not in the prototype yet
 
-- Accounting export, full accounting and machine maintenance
+- e-Defter, year-end closing, payroll
+- A customer portal: only your own people use tickets
 - The live connection to an e-Fatura integrator
-- Partial deliveries, customer price lists, stock locations
+- Partial deliveries, stock locations
 - Sending email from the software: it opens your own email program
 - Religious holidays: enter them each year under Kayıtlar (Records)
 - Everything needed to run it on the internet: https, backups, password reset
