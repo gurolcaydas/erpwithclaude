@@ -25,6 +25,8 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
     public DbSet<OrderCancellation> Cancellations => Set<OrderCancellation>();
     public DbSet<Despatch> Despatches => Set<Despatch>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<Bill> Bills => Set<Bill>();
+    public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<ChangeEntry> Changes => Set<ChangeEntry>();
     public DbSet<SignInEntry> SignIns => Set<SignInEntry>();
     public DbSet<CustomerOrder> Orders => Set<CustomerOrder>();
@@ -45,7 +47,7 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
 
     protected override void OnModelCreating(ModelBuilder m)
     {
-        foreach (var name in (string[])["order_no", "job_no", "purchase_no", "quote_no"]) m.HasSequence<int>(name).StartsAt(1001);
+        foreach (var name in (string[])["order_no", "job_no", "purchase_no", "quote_no", "payment_no"]) m.HasSequence<int>(name).StartsAt(1001);
         m.Entity<Department>().HasIndex(x => x.Code).IsUnique();
         m.Entity<AppUser>().HasIndex(x => x.Email).IsUnique();
         m.Entity<ItemRow>().HasIndex(x => x.Code).IsUnique();
@@ -101,6 +103,21 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
         m.Entity<Invoice>().HasOne(x => x.Order).WithMany().OnDelete(DeleteBehavior.Restrict);
         m.Entity<Invoice>().Property(x => x.Version).IsRowVersion();
         m.Entity<Invoice>().Property(x => x.ExchangeRate).HasPrecision(18, 6);
+        m.Entity<Bill>().HasIndex(x => new { x.SupplierId, x.Number }).IsUnique().HasFilter("\"CancelledOn\" IS NULL");
+        m.Entity<Bill>().HasOne(x => x.Supplier).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Bill>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Bill>().HasOne<PurchaseOrder>().WithMany().HasForeignKey(x => x.PurchaseOrderId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Bill>().Property(x => x.Version).IsRowVersion();
+        m.Entity<Bill>().ToTable(t => t.HasCheckConstraint("one_party", "num_nonnulls(\"CustomerId\", \"SupplierId\") = 1"));
+        m.Entity<Payment>().HasIndex(x => x.Number).IsUnique();
+        m.Entity<Payment>().HasOne(x => x.Supplier).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Payment>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Payment>().Property(x => x.Version).IsRowVersion();
+        m.Entity<Payment>().ToTable(t => t.HasCheckConstraint("one_party", "num_nonnulls(\"CustomerId\", \"SupplierId\") = 1 AND \"Amount\" > 0"));
+        m.Entity<PaymentUse>().HasOne<Payment>().WithMany(x => x.Uses).HasForeignKey(x => x.PaymentId);
+        m.Entity<PaymentUse>().HasOne<Invoice>().WithMany().HasForeignKey(x => x.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<PaymentUse>().HasOne<Bill>().WithMany().HasForeignKey(x => x.BillId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<PaymentUse>().ToTable(t => t.HasCheckConstraint("one_document", "num_nonnulls(\"InvoiceId\", \"BillId\") = 1 AND \"Amount\" > 0 AND \"Taken\" > 0"));
         m.Entity<DocumentCounter>().HasKey(x => new { x.Series, x.Year });
         m.Entity<ChangeEntry>().Property(x => x.Fields).HasColumnType("jsonb");
         m.Entity<ChangeEntry>().HasIndex(x => new { x.Entity, x.EntityId });
@@ -134,6 +151,9 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
             """).ToListAsync()).Single();
         return $"{series}{year}{last:000000000}";
     }
+
+    /// <summary>Lets one payment be settled at a time, so an invoice is not paid twice. Held until the transaction ends.</summary>
+    public Task LockMoney() => Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(2)");
 
     /// <summary>Lets one stock change happen at a time, so two people cannot use the same parts. Held until the transaction ends.</summary>
     public Task LockStock() => Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(1)");

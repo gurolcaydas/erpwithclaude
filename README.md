@@ -48,6 +48,13 @@ Open http://localhost:8080 and sign in with your `DEMO_PASSWORD` as one of `admi
 - **Nothing is sent to the tax office yet.** To connect an integrator, write a class for `IEDocumentGateway` and choose it with the setting `EDocuments:Provider`.
 - Before real use, an accountant must confirm the KDV rates (also on cancellation charges), the document series and the export details.
 
+### Money owed
+
+- Balances are worked out from invoices, supplier bills and payments. They are not stored, so they cannot drift.
+- A payment can settle several invoices, part of one, or one in another currency. What is left stays as an advance.
+- Payments are never changed or deleted, only cancelled with a reason. The invoices they settled open again.
+- These are records. Nothing here moves money at a bank.
+
 ### Log
 
 Every sign-in and every add, change and delete is written with who, when, and the old and new values. The database refuses to change or delete log entries.
@@ -65,7 +72,7 @@ dotnet test tests/Erp.Tests      # drops and rebuilds the database erp_test
 
 ## Not in the prototype yet
 
-- Payments and balances of customers and suppliers, accounting export
+- Accounting export
 - Quality control, lots or serial numbers, customer returns, barcodes, dashboards
 - The live connection to an e-Fatura integrator
 - Partial deliveries, customer price lists, stock locations

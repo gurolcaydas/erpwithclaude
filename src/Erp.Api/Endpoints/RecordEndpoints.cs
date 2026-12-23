@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Erp.Api.Endpoints;
 
 public record CustomerInput(string Name, string TaxNumber, string TaxOffice, string Street, string District, string City, string PostalCode, string Country, string CountryCode, string Email,
-    bool EInvoiceUser, string EInvoiceAlias, string EDespatchAlias, bool Active);
-public record SupplierInput(string Code, string Name, string City, string Country, string Email, bool Active);
+    bool EInvoiceUser, string EInvoiceAlias, string EDespatchAlias, bool Active, int PaymentDays = 30);
+public record SupplierInput(string Code, string Name, string City, string Country, string Email, bool Active, int PaymentDays = 30);
 public record RouteInput(TransportMode Mode, Incoterm Terms, int TransitDays, int CustomsDays, string Currency, decimal OriginCharges, decimal FreightPerKg, decimal ForwardingFee, decimal InsurancePct, decimal CustomsFeeTry);
 public record EmployeeInput(string Code, string Name, int DepartmentId, bool Active);
 public record PayInput(decimal MonthlyCostTry, decimal WorkedHoursPerMonth, DateOnly ValidFrom);
@@ -55,12 +55,13 @@ public static class RecordEndpoints
         {
             var code = r.CountryCode.Trim().ToUpperInvariant();
             var tax = r.TaxNumber.Trim();
-            if (string.IsNullOrWhiteSpace(r.Name) || string.IsNullOrWhiteSpace(r.Country) || code.Length != 2 || !code.All(char.IsAsciiLetterUpper)) throw new RuleException("customer_invalid");
+            if (string.IsNullOrWhiteSpace(r.Name) || string.IsNullOrWhiteSpace(r.Country) || code.Length != 2 || !code.All(char.IsAsciiLetterUpper) || r.PaymentDays is < 0 or > 365) throw new RuleException("customer_invalid");
             if (code == "TR" && tax != "" && !TaxNumbers.IsValid(tax)) throw new RuleException("tax_number_invalid");
             if (code == "TR" && r.PostalCode.Trim() is not "" and var post && !EDocumentService.IsPostalCode(post)) throw new RuleException("postal_code_invalid");
             if (tax != "" && await db.Customers.AnyAsync(x => x.Id != c.Id && x.TaxNumber == tax && x.CountryCode == code)) throw new RuleException("tax_number_taken");
             (c.Name, c.TaxNumber, c.TaxOffice, c.Street, c.District, c.City) = (r.Name.Trim(), tax, r.TaxOffice.Trim(), r.Street.Trim(), r.District.Trim(), r.City.Trim());
             (c.PostalCode, c.Country, c.CountryCode, c.Email, c.Active) = (r.PostalCode.Trim(), r.Country.Trim(), code, r.Email.Trim(), r.Active);
+            c.PaymentDays = r.PaymentDays;
             (c.EInvoiceUser, c.EInvoiceAlias, c.EDespatchAlias) = (code == "TR" && r.EInvoiceUser, r.EInvoiceAlias.Trim(), r.EDespatchAlias.Trim());
         }
     }
@@ -104,10 +105,10 @@ public static class RecordEndpoints
         static async Task Fill(Supplier s, SupplierInput r, ErpDb db)
         {
             var code = Code(r.Code);
-            if (code == "" || string.IsNullOrWhiteSpace(r.Name) || string.IsNullOrWhiteSpace(r.City) || string.IsNullOrWhiteSpace(r.Country)) throw new RuleException("supplier_invalid");
+            if (code == "" || string.IsNullOrWhiteSpace(r.Name) || string.IsNullOrWhiteSpace(r.City) || string.IsNullOrWhiteSpace(r.Country) || r.PaymentDays is < 0 or > 365) throw new RuleException("supplier_invalid");
             if (await db.Suppliers.AnyAsync(x => x.Id != s.Id && x.Code == code)) throw new RuleException("code_taken");
             if (!r.Active && await db.SupplierParts.AnyAsync(p => p.SupplierId == s.Id && p.Preferred)) throw new RuleException("supplier_in_plan");
-            (s.Code, s.Name, s.City, s.Country, s.Email, s.Active) = (code, r.Name.Trim(), r.City.Trim(), r.Country.Trim(), r.Email.Trim(), r.Active);
+            (s.Code, s.Name, s.City, s.Country, s.Email, s.Active, s.PaymentDays) = (code, r.Name.Trim(), r.City.Trim(), r.Country.Trim(), r.Email.Trim(), r.Active, r.PaymentDays);
         }
 
         static async Task FillRoute(SupplierRoute x, RouteInput r, ErpDb db)

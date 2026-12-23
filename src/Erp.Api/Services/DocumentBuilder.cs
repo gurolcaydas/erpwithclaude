@@ -107,6 +107,32 @@ public class DocumentBuilder(ErpDb db, PlanningService planning)
             [l.T("Hazırlayan", "Prepared by"), l.T("Müşteri onayı", "Accepted by customer")]);
     }
 
+    /// <summary>The account of one customer or supplier, to send to them and agree the balance.</summary>
+    public async Task<PrintDocument?> Statement(MoneyService money, int? customerId, int? supplierId, string? lang)
+    {
+        var l = For(lang);
+        var name = customerId is not null ? await db.Customers.Where(c => c.Id == customerId).Select(c => c.Code + "  " + c.Name).SingleOrDefaultAsync()
+            : await db.Suppliers.Where(s => s.Id == supplierId).Select(s => s.Code + "  " + s.Name).SingleOrDefaultAsync();
+        if (name is null) return null;
+        var company = await db.Settings.SingleAsync();
+        var book = await money.Load();
+        string Money(decimal n) => l.Number(n, "#,0.00");
+        string Kind(string k) => k switch
+        {
+            "Invoice" => l.T("Fatura", "Invoice"), "Bill" => l.T("Borç kaydı", "Bill"), "Payment" => l.T("Ödeme", "Payment"), "Refund" => l.T("İade ödemesi", "Refund"), _ => l.T("Kur çevrimi", "Conversion"),
+        };
+        var tables = book.Lines.Where(x => x.CustomerId == customerId && x.SupplierId == supplierId).GroupBy(x => x.Currency).OrderBy(g => g.Key).Select(g =>
+        {
+            var balance = 0m;
+            return new DocTable(g.Key, [l.T("Tarih", "Date"), l.T("İşlem", "Entry"), l.T("Belge", "Document"), l.T("Borç", "Owed"), l.T("Ödenen", "Paid"), l.T("Bakiye", "Balance")], [2.3, 3, 4, 2.6, 2.6, 2.5],
+                g.Select(x => new[] { l.Date(x.Date), Kind(x.Kind), x.Number, x.Amount > 0 ? Money(x.Amount) : "", x.Amount < 0 ? Money(-x.Amount) : "", Money(balance += x.Amount) }).ToList(), [3, 4, 5]);
+        }).ToList();
+        return new PrintDocument(company.CompanyName, company.Address, l.T("Cari Hesap Ekstresi", "Account Statement"), "",
+            [(customerId is not null ? l.T("Müşteri", "Customer") : l.T("Tedarikçi", "Supplier"), name), (l.T("Tarih", "Date"), l.Date(planning.Today))], tables, null,
+            [customerId is not null ? l.T("Artı bakiye, müşterinin bize borcudur.", "A positive balance is what the customer owes us.") : l.T("Artı bakiye, tedarikçiye borcumuzdur.", "A positive balance is what we owe the supplier.")],
+            [l.T("Hazırlayan", "Prepared by"), l.T("Mutabıktır", "Agreed")]);
+    }
+
     private static string[] Note(string note) => note == "" ? [] : [note];
 
     /// <summary>For reading only. The official document is the XML, once the integrator has sealed and sent it.</summary>

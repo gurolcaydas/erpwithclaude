@@ -137,6 +137,8 @@ public class Supplier
     public required string City { get; set; }
     public required string Country { get; set; }
     public string Email { get; set; } = "";
+    /// <summary>Days we normally have to pay a bill.</summary>
+    public int PaymentDays { get; set; } = 30;
     public bool Active { get; set; } = true;
     public List<SupplierRoute> Routes { get; set; } = [];
 }
@@ -278,6 +280,8 @@ public class Customer
     /// <summary>Electronic mailbox (PK) for invoices and despatch notes.</summary>
     public string EInvoiceAlias { get; set; } = "";
     public string EDespatchAlias { get; set; } = "";
+    /// <summary>Days the customer normally has to pay an invoice.</summary>
+    public int PaymentDays { get; set; } = 30;
     public bool Active { get; set; } = true;
 }
 
@@ -421,6 +425,71 @@ public class Invoice : EDocument
 }
 
 /// <summary>Last number given in one series and year. A row, not a sequence, because official numbers may have no gaps.</summary>
+public enum PaymentMethod { Transfer, Cash, Card, Cheque, Other }
+
+/// <summary>
+/// Money owed without an invoice from this software: a supplier's bill, a customs or freight bill, or a balance from before.
+/// Exactly one of customer and supplier is set. A customer's bill is what they owe us, a supplier's is what we owe them.
+/// </summary>
+public class Bill
+{
+    public int Id { get; set; }
+    /// <summary>The number the supplier gave it.</summary>
+    public required string Number { get; set; }
+    public int? CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public int? SupplierId { get; set; }
+    public Supplier? Supplier { get; set; }
+    public int? PurchaseOrderId { get; set; }
+    public DateOnly Date { get; set; }
+    public DateOnly DueDate { get; set; }
+    public required string Currency { get; set; }
+    public decimal Net { get; set; }
+    public decimal Vat { get; set; }
+    public decimal Total { get; set; }
+    public string Note { get; set; } = "";
+    public DateOnly? CancelledOn { get; set; }
+    public required string CreatedBy { get; set; }
+    public uint Version { get; set; }
+}
+
+/// <summary>Money that came in or went out. It only records what happened at the bank or the till.</summary>
+public class Payment
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    /// <summary>True when money came to us. A refund to a customer is outgoing.</summary>
+    public bool Incoming { get; set; }
+    public int? CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public int? SupplierId { get; set; }
+    public Supplier? Supplier { get; set; }
+    public DateOnly Date { get; set; }
+    public decimal Amount { get; set; }
+    public required string Currency { get; set; }
+    public PaymentMethod Method { get; set; }
+    public string Reference { get; set; } = "";
+    public string Note { get; set; } = "";
+    public DateOnly? CancelledOn { get; set; }
+    public string CancelReason { get; set; } = "";
+    public required string CreatedBy { get; set; }
+    public uint Version { get; set; }
+    public List<PaymentUse> Uses { get; set; } = [];
+}
+
+/// <summary>The part of a payment that settles one invoice or bill. What is not used stays as an advance.</summary>
+public class PaymentUse
+{
+    public int Id { get; set; }
+    public int PaymentId { get; set; }
+    public int? InvoiceId { get; set; }
+    public int? BillId { get; set; }
+    /// <summary>Settled, in the currency of the invoice or bill.</summary>
+    public decimal Amount { get; set; }
+    /// <summary>Taken from the payment, in its own currency. The same as Amount when the currencies match.</summary>
+    public decimal Taken { get; set; }
+}
+
 public class DocumentCounter { public required string Series { get; set; } public int Year { get; set; } public int Last { get; set; } }
 
 public enum ChangeAction { Added, Changed, Deleted }

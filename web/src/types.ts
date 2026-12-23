@@ -10,8 +10,8 @@ export interface WorkCenter { id: Id; code: string; name: string; nameEn: string
 export interface Shift { id: Id; name: string; nameEn: string; start: string; end: string; breakMinutes: number; extraPayPct: number; active: boolean; hours: number }
 export interface Employee { id: Id; code: string; name: string; departmentId: Id; active: boolean }
 export interface Route { id: Id; mode: Mode; terms: Terms; transitDays: number; customsDays: number; currency: string; originCharges: number; freightPerKg: number; forwardingFee: number; insurancePct: number; customsFeeTry: number }
-export interface Supplier { id: Id; code: string; name: string; city: string; country: string; email: string; active: boolean; routes: Route[] }
-export interface CustomerRef { id: Id; code: string; name: string; country: string; countryCode: string; active: boolean }
+export interface Supplier { id: Id; code: string; name: string; city: string; country: string; email: string; active: boolean; paymentDays: number; routes: Route[] }
+export interface CustomerRef { id: Id; code: string; name: string; country: string; countryCode: string; active: boolean; paymentDays: number }
 export interface Meta { today: string; departments: Department[]; workCenters: WorkCenter[]; employees: Employee[]; suppliers: Supplier[]; customers: CustomerRef[]; shifts: Shift[]; units: string[]; currencies: string[]; company: string }
 export interface Item {
   id: Id; code: string; name: string; nameEn: string; type: 'Make' | 'Buy'; departmentId: Id | null; stockUnit: string; wholeUnits: boolean
@@ -88,7 +88,20 @@ export interface Quote extends QuoteBody { id: Id; number: string; customer: str
 export type DocumentStatus = 'Ready' | 'Sending' | 'Sent' | 'Accepted' | 'Rejected' | 'Failed' | 'Cancelled'
 export interface EDocuments {
   connected: boolean
-  toInvoice: { orderId: Id; cancellationId: Id | null; number: string; customer: string; countryCode: string; date: string; currency: string; net: number; lastDay: string; late: boolean }[] | null
+  toInvoice: { orderId: Id; cancellationId: Id | null; number: string; customer: string; countryCode: string; paymentDays: number; date: string; currency: string; net: number; lastDay: string; late: boolean }[] | null
   invoices: { id: Id; number: string; kind: string; order: string; customer: string; issuedAt: string; currency: string; net: number; vat: number; total: number; dueDate: string | null; status: DocumentStatus; statusNote: string; forCancellation: boolean }[] | null
   despatches: { id: Id; number: string; order: string; customer: string; issuedAt: string; leavesAt: string; plate: string; carrierName: string; status: DocumentStatus; statusNote: string; invoiced: boolean }[]
+}
+export interface BillBody { number: string; customerId: Id | null; supplierId: Id | null; purchaseOrderId: Id | null; date: string; dueDate: string; currency: string; net: number; vat: number; note: string }
+export interface MoneyDocument extends BillBody { kind: 'Invoice' | 'Bill'; id: Id; total: number; open: number; daysLate: number; order: string }
+export interface Payment {
+  id: Id; number: string; incoming: boolean; customerId: Id | null; supplierId: Id | null; party: string; date: string; amount: number; currency: string; method: string; reference: string; note: string; createdBy: string
+  cancelledOn: string | null; cancelReason: string; free: number; uses: { id: Id; kind: string; document: string; amount: number; taken: number }[]
+}
+interface MoneySide { open: number; overdue: number; next7Days: number }
+export interface MoneyState {
+  customers: MoneySide; suppliers: MoneySide; documents: MoneyDocument[]; payments: Payment[]; rates: Record<string, number>; missingRates: string[]
+  accounts: { customerId: Id | null; supplierId: Id | null; currency: string; balance: number; open: number; overdue: number; advance: number; longestLate: number }[]
+  forecast: { weekStart: string; in: number; out: number }[]
+  toBill: { purchaseOrderId: Id; number: string; supplierId: Id; supplier: string; paymentDays: number; currency: string; net: number }[]
 }

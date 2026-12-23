@@ -32,14 +32,14 @@ public static class EDocumentEndpoints
             var money = user.Can(Permission.CreateInvoices) || user.Can(Permission.ViewCosts);
             var today = planning.Today;
             var delivered = await db.Orders.Where(o => o.DeliveredOn != null && !db.Invoices.Any(i => i.OrderId == o.Id && i.CancellationId == null && i.Status != EDocumentStatus.Cancelled))
-                .Select(o => new { OrderId = o.Id, CancellationId = (int?)null, o.Number, Customer = o.Customer!.Name, o.Customer.CountryCode, Date = o.DeliveredOn!.Value, o.Currency, Net = o.Quantity * o.UnitPrice }).ToListAsync();
+                .Select(o => new { OrderId = o.Id, CancellationId = (int?)null, o.Number, Customer = o.Customer!.Name, o.Customer.CountryCode, o.Customer.PaymentDays, Date = o.DeliveredOn!.Value, o.Currency, Net = o.Quantity * o.UnitPrice }).ToListAsync();
             var cancelled = await db.Cancellations.Where(c => c.Charges.Any() && !db.Invoices.Any(i => i.CancellationId == c.Id && i.Status != EDocumentStatus.Cancelled))
-                .Select(c => new { c.OrderId, CancellationId = (int?)c.Id, c.Order!.Number, Customer = c.Order.Customer!.Name, c.Order.Customer.CountryCode, c.Date, c.Order.Currency, Net = c.Charges.Sum(x => x.Quantity * x.UnitPrice) }).ToListAsync();
+                .Select(c => new { c.OrderId, CancellationId = (int?)c.Id, c.Order!.Number, Customer = c.Order.Customer!.Name, c.Order.Customer.CountryCode, c.Order.Customer.PaymentDays, c.Date, c.Order.Currency, Net = c.Charges.Sum(x => x.Quantity * x.UnitPrice) }).ToListAsync();
             return new
             {
                 gateway.Connected,
                 // An invoice is due within 7 days of the delivery.
-                ToInvoice = money ? delivered.Concat(cancelled).OrderBy(x => x.Date).Select(x => new { x.OrderId, x.CancellationId, x.Number, x.Customer, x.CountryCode, x.Date, x.Currency, x.Net, LastDay = x.Date.AddDays(7), Late = x.Date.AddDays(7) < today }) : null,
+                ToInvoice = money ? delivered.Concat(cancelled).OrderBy(x => x.Date).Select(x => new { x.OrderId, x.CancellationId, x.Number, x.Customer, x.CountryCode, x.PaymentDays, x.Date, x.Currency, x.Net, LastDay = x.Date.AddDays(7), Late = x.Date.AddDays(7) < today }) : null,
                 Invoices = money ? await db.Invoices.OrderByDescending(i => i.Id).Select(i => new
                 {
                     i.Id, i.Number, i.Kind, Order = i.Order!.Number, Customer = i.Order.Customer!.Name, i.IssuedAt, i.Currency, i.Net, i.Vat, i.Total, i.ExchangeRate, i.DueDate, i.Status, i.StatusNote, ForCancellation = i.CancellationId != null, i.CreatedBy,
@@ -101,8 +101,10 @@ public static class EDocumentEndpoints
         {
             await using var tx = await db.Database.BeginTransactionAsync();
             await db.LockStock();
+            await db.LockMoney();
             var doc = await Find(id, db);
             if (doc.Status != EDocumentStatus.Ready) throw new RuleException("edoc_status");
+            if (doc is Invoice && await db.Set<PaymentUse>().AnyAsync(u => u.InvoiceId == id)) throw new RuleException("money_linked");
             if (doc is Despatch)
             {
                 if (await db.Invoices.AnyAsync(i => i.OrderId == doc.OrderId && i.CancellationId == null && i.Status != EDocumentStatus.Cancelled)) throw new RuleException("already_invoiced");

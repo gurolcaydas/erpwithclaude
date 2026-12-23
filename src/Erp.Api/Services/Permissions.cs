@@ -8,7 +8,7 @@ public enum Permission
 {
     EditProducts, CreateOrders, DeliverOrders, CreateJobs, ReportJobs, CreatePurchases, UpdateShipments,
     ReceiveGoods, EditCalendar, ViewPurchasePrices, ViewCosts, ViewPay, ManageUsers,
-    ManageCustomers, ManageSuppliers, ManageRates, ManageCompany, CreateInvoices, AdjustStock, ViewLog,
+    ManageCustomers, ManageSuppliers, ManageRates, ManageCompany, CreateInvoices, AdjustStock, ViewLog, ManageMoney,
 }
 
 /// <summary>What each role may do. Everyone who is signed in can see the plan, stock and jobs.</summary>
@@ -22,7 +22,7 @@ public static class Permissions
         [Role.SupplyChain] = Set(Permission.CreatePurchases, Permission.UpdateShipments, Permission.ReceiveGoods, Permission.ViewPurchasePrices, Permission.ManageSuppliers),
         [Role.Sales] = Set(Permission.CreateOrders, Permission.ViewCosts, Permission.ManageCustomers),
         [Role.Warehouse] = Set(Permission.ReceiveGoods, Permission.DeliverOrders, Permission.AdjustStock),
-        [Role.Finance] = Set(Permission.ViewPurchasePrices, Permission.ViewCosts, Permission.ViewPay, Permission.ManageCustomers, Permission.ManageRates, Permission.ManageCompany, Permission.CreateInvoices),
+        [Role.Finance] = Set(Permission.ViewPurchasePrices, Permission.ViewCosts, Permission.ViewPay, Permission.ManageCustomers, Permission.ManageRates, Permission.ManageCompany, Permission.CreateInvoices, Permission.ManageMoney),
     };
 
     private static HashSet<Permission> Set(params Permission[] p) => [.. p];

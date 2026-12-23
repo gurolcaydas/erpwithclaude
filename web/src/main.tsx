@@ -7,6 +7,7 @@ import { DocumentsPage } from './pages/Documents'
 import { ItemsPage } from './pages/Items'
 import { JobsPage } from './pages/Jobs'
 import { LogPage } from './pages/Log'
+import { MoneyPage } from './pages/Money'
 import { OrdersPage } from './pages/Orders'
 import { QuotesPage } from './pages/Quotes'
 import { RecordsPage } from './pages/Records'
@@ -20,6 +21,7 @@ const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: s
   { path: 'orders', label: 'nav.orders', page: OrdersPage },
   { path: 'quotes', label: 'nav.quotes', page: QuotesPage, needs: ['CreateOrders'] },
   { path: 'documents', label: 'nav.documents', page: DocumentsPage, needs: ['DeliverOrders', 'CreateInvoices', 'CreateOrders'] },
+  { path: 'money', label: 'nav.money', page: MoneyPage, needs: ['ManageMoney'] },
   { path: 'jobs', label: 'nav.jobs', page: JobsPage },
   { path: 'calendar', label: 'nav.calendar', page: CalendarPage },
   { path: 'supply', label: 'nav.supply', page: SupplyPage },

@@ -52,7 +52,7 @@ function Customers() {
   const turkish = (c: { countryCode: string }) => c.countryCode.toUpperCase() === 'TR'
   return (
     <>
-      <Heading text={t('records.customers')} add={t('customer.new')} onAdd={() => e.edit({ name: '', taxNumber: '', taxOffice: '', street: '', district: '', city: '', postalCode: '', country: 'Türkiye', countryCode: 'TR', email: '', eInvoiceUser: false, eInvoiceAlias: '', eDespatchAlias: '', active: true })} />
+      <Heading text={t('records.customers')} add={t('customer.new')} onAdd={() => e.edit({ name: '', taxNumber: '', taxOffice: '', street: '', district: '', city: '', postalCode: '', country: 'Türkiye', countryCode: 'TR', email: '', eInvoiceUser: false, eInvoiceAlias: '', eDespatchAlias: '', paymentDays: 30, active: true })} />
       <Table head={[t('customer'), t('customer.tax'), t('customer.address'), t('customer.invoiceType'), '']}>
         {data.map(c => <tr key={c.id}><td><b>{c.name}</b><small>{c.code} · {c.email}</small><Off active={c.active} /></td><td>{c.taxNumber}<small>{c.taxOffice}</small></td>
           <td>{c.street}<small>{[`${c.postalCode} ${c.district}`.trim(), c.city, c.country].filter(Boolean).join(', ')}</small></td>
@@ -65,6 +65,7 @@ function Customers() {
           { key: 'taxNumber', label: t('customer.taxNumber'), optional: true }, { key: 'taxOffice', label: t('customer.taxOffice'), optional: true },
           { key: 'street', label: t('customer.street'), optional: true }, { key: 'district', label: t('customer.district'), optional: true }, { key: 'city', label: t('city'), optional: true }, { key: 'postalCode', label: t('customer.postalCode'), optional: true },
           { key: 'email', label: t('email'), type: 'email', optional: true },
+          { key: 'paymentDays', label: t('records.paymentDays'), type: 'number', step: 1, max: 365 }, 
           { key: 'eInvoiceUser', label: t('customer.eInvoiceUser'), type: 'check', when: turkish },
           { key: 'eInvoiceAlias', label: t('customer.invoiceAlias'), optional: true, when: v => turkish(v) && v.eInvoiceUser }, { key: 'eDespatchAlias', label: t('customer.despatchAlias'), optional: true, when: turkish },
           { key: 'active', label: t('active'), type: 'check' }]} />}
@@ -81,7 +82,7 @@ function Suppliers() {
   const number = (key: keyof Omit<Route, 'id'>, label: Text, step?: number): FieldSpec<Omit<Route, 'id'>> => ({ key, label: t(label), type: 'number', step })
   return (
     <>
-      <Heading text={t('records.suppliers')} add={t('supplier.new')} onAdd={() => e.edit({ code: '', name: '', city: '', country: 'Türkiye', email: '', active: true })} />
+      <Heading text={t('records.suppliers')} add={t('supplier.new')} onAdd={() => e.edit({ code: '', name: '', city: '', country: 'Türkiye', email: '', paymentDays: 30, active: true })} />
       {action.problem}
       <Table head={[t('supplier'), t('city'), t('supplier.routes'), '']}>
         {meta.suppliers.map(s => <tr key={s.id}><td><b>{s.name}</b><small>{s.code} · {s.email}</small><Off active={s.active} /></td><td>{s.city}<small>{s.country}</small></td>
@@ -90,7 +91,7 @@ function Suppliers() {
           <td className="n buttons"><button onClick={() => e.edit(s)}>{t('edit')}</button><button onClick={() => r.edit({ supplierId: s.id, route: { mode: 'Road', terms: 'DAP', transitDays: 2, customsDays: 0, currency: 'TRY', originCharges: 0, freightPerKg: 0, forwardingFee: 0, insurancePct: 0, customsFeeTry: 0 } })}>{t('supplier.addRoute')}</button></td></tr>)}
       </Table>
       {e.open && <RecordForm title={e.open.id ? e.open.name : t('supplier.new')} start={e.open} onClose={e.close} onDone={e.done} save={v => e.open!.id ? call('PUT', `/suppliers/${e.open!.id}`, v) : call('POST', '/suppliers', v)}
-        fields={[{ key: 'code', label: t('code') }, { key: 'name', label: t('name') }, { key: 'city', label: t('city') }, { key: 'country', label: t('country') }, { key: 'email', label: t('email'), type: 'email', optional: true }, { key: 'active', label: t('active'), type: 'check' }]} />}
+        fields={[{ key: 'code', label: t('code') }, { key: 'name', label: t('name') }, { key: 'city', label: t('city') }, { key: 'country', label: t('country') }, { key: 'email', label: t('email'), type: 'email', optional: true }, { key: 'paymentDays', label: t('records.paymentDays'), type: 'number', step: 1, max: 365 }, { key: 'active', label: t('active'), type: 'check' }]} />}
       {r.open && <RecordForm title={t('supplier.addRoute')} start={r.open.route} onClose={r.close} onDone={r.done} save={v => r.open!.route.id ? call('PUT', `/suppliers/routes/${r.open!.route.id}`, v) : call('POST', `/suppliers/${r.open!.supplierId}/routes`, v)}
         fields={[{ key: 'mode', label: t('items.route'), options: ['Road', 'Sea', 'Air'].map(m => [m, dynamic('mode.' + m)]) }, { key: 'terms', label: t('orders.terms'), options: allTerms.map(x => [x, x]) }, number('transitDays', 'supplier.transitDays', 1), number('customsDays', 'supplier.customsDays', 1),
           { key: 'currency', label: t('currency'), options: currencies }, number('originCharges', 'supplier.origin'), number('freightPerKg', 'supplier.freightKg'), number('forwardingFee', 'supplier.forwarding'), number('insurancePct', 'supplier.insurancePct'), number('customsFeeTry', 'supplier.customsFeeTry')]} />}

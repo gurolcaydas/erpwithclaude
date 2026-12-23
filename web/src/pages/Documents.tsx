@@ -73,7 +73,7 @@ function InvoiceForm({ waiting: w, charges, onClose, onDone }: { waiting: Waitin
 
 function InvoiceFields({ w, rate, onDone }: { w: Waiting; rate: number; onDone: () => void }) {
   const { t, meta, dynamic } = useApp()
-  const [v, set] = useState({ exchangeRate: w.currency === 'TRY' ? 1 : rate, dueDate: addDays(meta.today, 30) as string | null, mode: 'Road', note: '' })
+  const [v, set] = useState({ exchangeRate: w.currency === 'TRY' ? 1 : rate, dueDate: addDays(meta.today, w.paymentDays) as string | null, mode: 'Road', note: '' })
   const fields: FieldSpec<typeof v>[] = [
     { key: 'dueDate', label: t('doc.due'), type: 'date', optional: true, from: meta.today },
     { key: 'exchangeRate', label: t('doc.rate', { c: w.currency }), type: 'number', hint: t('doc.rateHint'), when: () => w.currency !== 'TRY' },

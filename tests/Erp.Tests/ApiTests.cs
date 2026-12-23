@@ -409,6 +409,72 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
     }
 
     [Fact]
+    public async Task Part_payments_advances_and_other_currencies_give_the_right_balance()
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("sales")).GetAsync("/api/money")).StatusCode);
+        var finance = await server.SignIn("finance");
+        var admin = await server.SignIn("admin");
+        var customer = Id(await Post(admin, "/customers", new { name = "Para Testi", taxNumber = "", taxOffice = "", street = "", district = "", city = "", postalCode = "", country = "Germany", countryCode = "DE", email = "", eInvoiceUser = false, eInvoiceAlias = "", eDespatchAlias = "", active = true }));
+        object Bill(string number, string currency, decimal net) => new { number, customerId = customer, date = "2026-12-01", dueDate = "2026-12-20", currency, net, vat = 0, note = "" };
+        object Pay(decimal amount, string currency, params object[] uses) => new { incoming = true, customerId = customer, date = "2027-01-04", amount, currency, method = "Transfer", reference = "", note = "", uses };
+        async Task<JsonElement> Money() => await Get(finance, "/money");
+        async Task<(decimal Balance, decimal Overdue, decimal Advance)> Account(string currency)
+        {
+            var a = (await Money()).GetProperty("accounts").EnumerateArray().SingleOrDefault(x => x.GetProperty("customerId").ValueKind == JsonValueKind.Number && x.GetProperty("customerId").GetInt32() == customer && x.GetProperty("currency").GetString() == currency);
+            return a.ValueKind == JsonValueKind.Undefined ? default : (a.GetProperty("balance").GetDecimal(), a.GetProperty("overdue").GetDecimal(), a.GetProperty("advance").GetDecimal());
+        }
+
+        var euro = Id(await Post(finance, "/money/bills", Bill("A-1", "EUR", 1000)));
+        await Post(finance, "/money/payments", Pay(400, "EUR", new { kind = "Bill", id = euro, amount = 400, taken = 400 }));
+        Assert.Equal((600, 600, 0), await Account("EUR"));
+        Assert.Equal("use_too_much", await Problem(await finance.PostAsJsonAsync("/api/money/payments", Pay(700, "EUR", new { kind = "Bill", id = euro, amount = 700, taken = 700 }))));
+        Assert.Equal("payment_short", await Problem(await finance.PostAsJsonAsync("/api/money/payments", Pay(100, "EUR", new { kind = "Bill", id = euro, amount = 200, taken = 200 }))));
+        Assert.Equal("use_invalid", await Problem(await finance.PostAsJsonAsync("/api/money/payments", Pay(100, "EUR", new { kind = "Bill", id = euro, amount = 100, taken = 50 }))));
+        Assert.Equal("money_linked", await Problem(await finance.PostAsJsonAsync($"/api/money/bills/{euro}/cancel", new { })));
+
+        // An advance in lira settles part of the euro bill at the rate both sides agreed.
+        var advance = await Post(finance, "/money/payments", Pay(30000, "TRY"));
+        Assert.Equal((-30000, 0, 30000), await Account("TRY"));
+        await Post(finance, $"/money/payments/{Id(advance)}/uses", new[] { new { kind = "Bill", id = euro, amount = 500, taken = 26000 } });
+        Assert.Equal((-4000, 0, 4000), await Account("TRY"));
+        Assert.Equal((100, 100, 0), await Account("EUR"));
+
+        // The cheque bounced: everything it settled is open again, and the entry stays visible.
+        await Post(finance, $"/money/payments/{Id(advance)}/cancel", new { reason = "Karşılıksız" });
+        Assert.Equal(default, await Account("TRY"));
+        Assert.Equal((600, 600, 0), await Account("EUR"));
+        Assert.Contains((await Money()).GetProperty("payments").EnumerateArray(), p => Id(p) == Id(advance) && p.GetProperty("cancelReason").GetString() == "Karşılıksız");
+
+        // A refund brings the balance up, not down.
+        await Post(finance, "/money/payments", Pay(700, "EUR", new { kind = "Bill", id = euro, amount = 600, taken = 600 }));
+        Assert.Equal((-100, 0, 100), await Account("EUR"));
+        await Post(finance, "/money/payments", new { incoming = false, customerId = customer, date = "2027-01-04", amount = 100, currency = "EUR", method = "Transfer", reference = "", note = "", uses = Array.Empty<object>() });
+        Assert.Equal(0, (await Account("EUR")).Balance);
+        Assert.Equal((byte)'%', (await finance.GetByteArrayAsync($"/api/money/statement/document.pdf?customerId={customer}"))[0]);
+
+        using var scope = server.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ErpDb>();
+        await Assert.ThrowsAsync<PostgresException>(() => db.Payments.ExecuteUpdateAsync(p => p.SetProperty(x => x.Amount, 1)));
+    }
+
+    [Fact]
+    public async Task Goods_that_arrived_wait_for_the_suppliers_bill()
+    {
+        var admin = await server.SignIn("admin");
+        var bill = (await Get(admin, "/purchases")).EnumerateArray().First(p => p.GetProperty("supplierName").GetString() == "Sample Shanghai Parts");
+        var shipment = bill.GetProperty("lines")[0].GetProperty("shipments")[0];
+        async Task<decimal> Waiting() => (await Get(admin, "/money")).GetProperty("toBill").EnumerateArray().Where(x => x.GetProperty("number").GetString() == bill.GetProperty("number").GetString()).Sum(x => x.GetProperty("net").GetDecimal());
+        var before = await Waiting();
+        await Post(admin, $"/shipments/{Id(shipment)}/receive", new { quantity = 10 });
+        var price = bill.GetProperty("lines")[0].GetProperty("unitPrice").GetDecimal();
+        Assert.Equal(before + 10 * price, await Waiting());
+        object Body() => new { number = "INV-55", supplierId = bill.GetProperty("supplierId").GetInt32(), purchaseOrderId = Id(bill), date = "2027-01-04", dueDate = "2027-02-04", currency = "USD", net = before + 10 * price, vat = 0, note = "" };
+        await Post(admin, "/money/bills", Body());
+        Assert.Equal(0, await Waiting());
+        Assert.Equal("bill_exists", await Problem(await admin.PostAsJsonAsync("/api/money/bills", Body())));
+    }
+
+    [Fact]
     public async Task Every_change_and_sign_in_is_logged_and_nobody_can_edit_the_log()
     {
         var planning = await server.SignIn("planning");

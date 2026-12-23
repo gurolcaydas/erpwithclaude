@@ -39,7 +39,7 @@ public static class ProductEndpoints
                     }),
                 }),
             Shifts = await db.Shifts.OrderBy(s => s.Start).ToListAsync(),
-            Customers = await db.Customers.OrderBy(c => c.Name).Select(c => new { c.Id, c.Code, c.Name, c.Country, c.CountryCode, c.Active }).ToListAsync(),
+            Customers = await db.Customers.OrderBy(c => c.Name).Select(c => new { c.Id, c.Code, c.Name, c.Country, c.CountryCode, c.Active, c.PaymentDays }).ToListAsync(),
             Units = Ubl.Units.Keys,
             Employees = await db.Employees.OrderBy(e => e.Name).ToListAsync(),
             Suppliers = await db.Suppliers.Include(s => s.Routes).OrderBy(s => s.Code).ToListAsync(),

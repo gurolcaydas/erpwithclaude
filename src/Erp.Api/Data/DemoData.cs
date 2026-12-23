@@ -210,6 +210,24 @@ public static class DemoData
             CreatedBy = by, Lines = [new() { ItemId = city.Id, Quantity = 15, UnitPrice = 14200 }, new() { ItemId = wheelF.Id, Quantity = 10, UnitPrice = 1950 }],
         };
         db.Add(quote);
+        // Some money already moving: an advance to Shanghai, a part-paid bill, and a customer balance from before.
+        Bill Owed(string number, int date, int due, decimal net, decimal vat, string note = "") => new() { Number = number, Date = today.AddDays(date), DueDate = today.AddDays(due), Currency = "TRY", Net = net, Vat = vat, Total = net + vat, Note = note, CreatedBy = by };
+        async Task<Payment> Paid(bool incoming, int days, decimal amount, string currency) =>
+            new() { Number = $"PM-{await db.NextNumber("payment_no")}", Incoming = incoming, Date = today.AddDays(days), Amount = amount, Currency = currency, Method = PaymentMethod.Transfer, CreatedBy = by };
+        var old = Owed("DEVİR-1", -45, -12, 84000, 16800, "Önceki programdan devir");
+        old.Customer = council;
+        var steelBill = Owed("BRS-2041", -38, -8, 46500, 9300);
+        steelBill.Supplier = bursa;
+        var tyreBill = Owed("IST-7730", -20, 10, 31800, 6360);
+        tyreBill.Supplier = istanbul;
+        db.AddRange(old, steelBill, tyreBill);
+        await db.SaveChangesAsync();
+        var (part, halfSteel, advance) = (await Paid(true, -10, 40000, "TRY"), await Paid(false, -9, 30000, "TRY"), await Paid(false, -28, 900, "USD"));
+        (part.Customer, halfSteel.Supplier, advance.Supplier) = (council, bursa, shanghai);
+        part.Uses.Add(new() { BillId = old.Id, Amount = 40000, Taken = 40000 });
+        halfSteel.Uses.Add(new() { BillId = steelBill.Id, Amount = 30000, Taken = 30000 });
+        db.AddRange(part, halfSteel, advance);
+
         // One price that runs out soon, to show the warning.
         (await db.SupplierParts.Include(p => p.Prices).SingleAsync(p => p.SupplierItemCode == "FRN-V")).Prices[0].ValidTo = today.AddDays(22);
 
