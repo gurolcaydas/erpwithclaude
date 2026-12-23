@@ -52,6 +52,17 @@ public static class PlanEndpoints
         }).ToList(),
     };
 
+    /// <summary>What is in the warehouse today, at today's cost. Items without a price count as nothing.</summary>
+    public static decimal StockValue(PlanningData data, DateOnly today)
+    {
+        var costing = new Costing(data, today);
+        return data.Stock.Where(s => s.Value > 0).Sum(s =>
+        {
+            try { return costing.Cost(s.Key, s.Value).Total; }
+            catch (MissingCostDataException) { return 0; }
+        });
+    }
+
     /// <summary>Money tied up in stock at the end of each week, at today's cost. Items without a price are left out and named.</summary>
     private static object WarehouseValue(PlanningData data, Plan plan)
     {

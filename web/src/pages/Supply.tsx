@@ -38,6 +38,35 @@ export function SupplyPage() {
     try { await order(proposals.filter(p => picked.includes(p.reference))) } catch (e) { if (e instanceof Mixed) setMixed(true); else throw e }
   })
 
+  const isOpen = (po: Purchase) => po.lines.some(l => l.shipments.some(s => !s.arrivedOn && !s.cancelledOn))
+  const openOrders = purchases.data.filter(isOpen)
+  const finished = purchases.data.filter(po => !isOpen(po))
+  const show = (po: Purchase) => (
+    <section key={po.id} className="panel">
+      <div className="title"><h3>{po.number} · {po.supplierName}<small>{date(po.orderDate)} · {dynamic('mode.' + po.mode)} · {po.terms}</small></h3><PurchaseFiles po={po} /></div>
+      <Table head={[t('product'), t('items.supplierCode'), '#' + t('quantity'), '#' + t('supply.received'), t('supply.confirmed'), t('supply.eta'), '']}>
+        {po.lines.flatMap(l => l.shipments.map(s => {
+          const use = plan.data!.plan.shipments.find(x => x.shipmentId === s.id)
+          return (
+            <tr key={s.id}>
+              <td><ItemName id={l.itemId} />{l.boughtFor && <small>{l.boughtFor}</small>}</td><td>{l.supplierItemCode}</td>
+              <td className="n">{num(s.quantity)}</td><td className="n">{num(s.receivedQuantity)}</td>
+              <td>{date(s.confirmedEta)}</td>
+              <td>{s.cancelledOn ? <span className="tag bad">{t('supply.cancelled')}</span> : s.arrivedOn ? <span className="tag good">{t('supply.done')}</span> : <>
+                <span className={s.eta > s.confirmedEta ? 'late' : ''}>{date(s.eta)}</span>
+                {use && use.daysEarly > 0 && <small>{t('supply.early', { n: use.daysEarly })}</small>}
+                {use && use.unassigned > 0 && <small>{t('supply.unassigned', { n: num(use.unassigned) })}</small>}
+                {s.changes.map((c, i) => <small key={i}>{date(c.oldEta)} → {date(c.newEta)}: {c.reason} ({c.changedBy})</small>)}</>}</td>
+              <td className="n buttons">{!s.arrivedOn && !s.cancelledOn && <>
+                <button onClick={() => setMoving(s)}>{t('supply.changeEta')}</button>
+                {can('ReceiveGoods') && <button onClick={() => setReceiving({ shipment: s, itemId: l.itemId })}>{t('supply.receive')}</button>}
+                {can('CreatePurchases') && <button onClick={() => setCancelling(s)}>{t('supply.cancel')}</button>}</>}</td>
+            </tr>
+          )
+        }))}
+      </Table>
+    </section>
+  )
   return (
     <>
       <div className="title"><h1>{t('supply.title')}</h1></div>
@@ -62,32 +91,8 @@ export function SupplyPage() {
       </Table>
 
       <h2>{t('supply.open')}</h2>
-      {purchases.data.map(po => (
-        <section key={po.id} className="panel">
-          <div className="title"><h3>{po.number} · {po.supplierName}<small>{date(po.orderDate)} · {dynamic('mode.' + po.mode)} · {po.terms}</small></h3><PurchaseFiles po={po} /></div>
-          <Table head={[t('product'), t('items.supplierCode'), '#' + t('quantity'), '#' + t('supply.received'), t('supply.confirmed'), t('supply.eta'), '']}>
-            {po.lines.flatMap(l => l.shipments.map(s => {
-              const use = plan.data!.plan.shipments.find(x => x.shipmentId === s.id)
-              return (
-                <tr key={s.id}>
-                  <td><ItemName id={l.itemId} />{l.boughtFor && <small>{l.boughtFor}</small>}</td><td>{l.supplierItemCode}</td>
-                  <td className="n">{num(s.quantity)}</td><td className="n">{num(s.receivedQuantity)}</td>
-                  <td>{date(s.confirmedEta)}</td>
-                  <td>{s.cancelledOn ? <span className="tag bad">{t('supply.cancelled')}</span> : s.arrivedOn ? <span className="tag good">{t('supply.done')}</span> : <>
-                    <span className={s.eta > s.confirmedEta ? 'late' : ''}>{date(s.eta)}</span>
-                    {use && use.daysEarly > 0 && <small>{t('supply.early', { n: use.daysEarly })}</small>}
-                    {use && use.unassigned > 0 && <small>{t('supply.unassigned', { n: num(use.unassigned) })}</small>}
-                    {s.changes.map((c, i) => <small key={i}>{date(c.oldEta)} → {date(c.newEta)}: {c.reason} ({c.changedBy})</small>)}</>}</td>
-                  <td className="n buttons">{!s.arrivedOn && !s.cancelledOn && <>
-                    <button onClick={() => setMoving(s)}>{t('supply.changeEta')}</button>
-                    {can('ReceiveGoods') && <button onClick={() => setReceiving({ shipment: s, itemId: l.itemId })}>{t('supply.receive')}</button>}
-                    {can('CreatePurchases') && <button onClick={() => setCancelling(s)}>{t('supply.cancel')}</button>}</>}</td>
-                </tr>
-              )
-            }))}
-          </Table>
-        </section>
-      ))}
+      {openOrders.length ? openOrders.map(show) : <p className="muted">{t('none')}</p>}
+      {finished.length > 0 && <details><summary>{t('supply.finished', { n: finished.length })}</summary>{finished.map(show)}</details>}
       {comparing && <Compare purchase={comparing} onClose={() => setComparing(undefined)} onDone={refresh} />}
       {moving && <MoveShipment shipment={moving} onClose={() => setMoving(undefined)} onDone={refresh} />}
       {cancelling && <Confirm title={`${t('supply.cancel')}: ${cancelling.reference}`} text={t('supply.cancelHint')} submit={t('supply.cancel')} run={() => call('POST', `/shipments/${cancelling.id}/cancel`)} onClose={() => setCancelling(undefined)} onDone={refresh} />}

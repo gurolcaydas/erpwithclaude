@@ -154,5 +154,13 @@
   "entity.Lot": "Batch or serial number", "entity.QualityCheck": "Quality check item", "entity.Inspection": "Quality check", "entity.InspectionLot": "Number in a check", "entity.InspectionResult": "Check result", "entity.CustomerReturn": "Customer return",
   "field.Barcode": "Barcode", "field.Tracking": "Numbering", "field.Inspect": "Needs a quality check", "field.LotId": "Batch / serial", "field.SupplierNumber": "Supplier's number", "field.Source": "Source",
   "field.CreatedOn": "Created on", "field.Min": "Minimum", "field.Max": "Maximum", "field.Rejected": "Rejected", "field.Action": "What happened to the rejected", "field.InspectionId": "Quality check",
-  "field.Measured": "Measured", "field.Ok": "OK", "field.CustomerDocument": "Customer's document"
+  "field.Measured": "Measured", "field.Ok": "OK", "field.CustomerDocument": "Customer's document",
+  "nav.reports": "Reports", "reports.today": "Today", "reports.orderBook": "Open orders", "reports.openOrders": "{n} orders", "reports.margin": "Expected margin", "reports.marginMissing": "No cost for: {n}",
+  "reports.lateOrders": "Orders that will be late", "reports.stockValue": "Value of stock", "reports.customersOverdue": "Overdue from customers", "reports.suppliersOverdue": "Overdue to suppliers", "reports.period": "{a} – {b}", "reports.months": "Period",
+  "reports.nMonths": "{n} months", "reports.sales": "Sales", "reports.salesHint": "Delivered orders, before VAT.", "reports.thousand": "In thousand TRY.", "reports.onTime": "On time", "reports.onTimeHint": "Deliveries at the customer by the promised day.",
+  "reports.ofDeliveries": "{n} of {m} deliveries on time", "reports.customers": "Customers", "reports.products": "Products", "reports.salesTry": "Sales (TRY)", "reports.deliveries": "Deliveries", "reports.suppliers": "Suppliers",
+  "reports.suppliersHint": "On time is measured against the first confirmed date.", "reports.shipments": "Shipments", "reports.daysLate": "Average delay (days)", "reports.bought": "Bought (TRY)", "reports.notChecked": "Not checked", "reports.quality": "Quality",
+  "reports.returned": "Returned by customers: {n} of {m} pieces.", "reports.checked": "Checked", "reports.production": "Production hours", "reports.jobs": "{n} jobs finished, {m} of them on time.", "reports.plannedHours": "Planned hours", "reports.difference": "Difference",
+  "reports.excel": "Download for Excel",
+  "supply.finished": "Finished purchases ({n})"
 }

@@ -548,6 +548,27 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
     }
 
     [Fact]
+    public async Task Reports_count_what_was_delivered_and_hide_what_a_role_may_not_see()
+    {
+        var admin = await server.SignIn("admin");
+        async Task<decimal> Month(string field) => (await Get(admin, "/reports?months=1")).GetProperty("months")[0].GetProperty(field).GetDecimal();
+        var (sales, deliveries, onTime) = (await Month("salesTry"), await Month("deliveries"), await Month("onTime"));
+        await Post(admin, $"/items/{await ItemId(admin, "WHEEL-F")}/count", new { counted = 900, reason = "Test" });
+        await Post(admin, $"/orders/{await NewOrder(admin, "Örnek Belediye", "WHEEL-F", 10, 100)}/deliver", Truck);
+        await Post(admin, $"/orders/{await NewOrder(admin, "Örnek Belediye", "WHEEL-F", 10, 2, "EUR")}/deliver", Truck);
+        Assert.Equal((sales + 1000 + 20 * 52, deliveries + 2, onTime + 2), (await Month("salesTry"), await Month("deliveries"), await Month("onTime")));
+        // The six months of sample history: Shanghai was late with two of three shipments.
+        var suppliers = (await Get(admin, "/reports?months=7")).GetProperty("suppliers");
+        var shanghai = Find(suppliers, "name", "Sample Shanghai Parts");
+        Assert.True(shanghai.GetProperty("onTime").GetInt32() < shanghai.GetProperty("shipments").GetInt32());
+
+        var seen = await Get(await server.SignIn("sales"), "/reports?months=6");
+        Assert.Equal(JsonValueKind.Null, seen.GetProperty("now").GetProperty("stockValueTry").ValueKind);
+        Assert.Equal(JsonValueKind.Null, seen.GetProperty("now").GetProperty("customersOverdueTry").ValueKind);
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("warehouse")).GetAsync("/api/reports?months=6")).StatusCode);
+    }
+
+    [Fact]
     public async Task Every_change_and_sign_in_is_logged_and_nobody_can_edit_the_log()
     {
         var planning = await server.SignIn("planning");

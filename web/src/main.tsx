@@ -12,6 +12,7 @@ import { OrdersPage } from './pages/Orders'
 import { QualityPage } from './pages/Quality'
 import { QuotesPage } from './pages/Quotes'
 import { RecordsPage } from './pages/Records'
+import { ReportsPage } from './pages/Reports'
 import { ScanPage } from './pages/Scan'
 import { SupplyPage } from './pages/Supply'
 import { UsersPage } from './pages/Users'
@@ -32,6 +33,7 @@ const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: s
   { path: 'scan', label: 'nav.scan', page: ScanPage },
   { path: 'quality', label: 'nav.quality', page: QualityPage },
   { path: 'items', label: 'nav.items', page: ItemsPage },
+  { path: 'reports', label: 'nav.reports', page: ReportsPage, needs: ['ViewCosts'] },
   { path: 'records', label: 'nav.records', page: RecordsPage, needs: ['ManageCustomers', 'ManageSuppliers', 'EditCalendar', 'ManageRates', 'ViewPay', 'ManageCompany'] },
   { path: 'users', label: 'nav.users', page: UsersPage, needs: ['ManageUsers'] },
   { path: 'log', label: 'nav.log', page: LogPage, needs: ['ViewLog'] },

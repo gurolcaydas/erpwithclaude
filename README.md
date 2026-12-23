@@ -11,7 +11,7 @@ cp .env.example .env      # then choose the two passwords
 docker compose up --build
 ```
 
-Open http://localhost:8080 and sign in with your `DEMO_PASSWORD` as one of `admin@`, `planning@`, `production@`, `supplychain@`, `sales@`, `warehouse@` or `finance@demo.local`.
+Open http://localhost:8080 and sign in with your `DEMO_PASSWORD` as one of `admin@`, `planning@`, `production@`, `supplychain@`, `sales@`, `warehouse@`, `quality@` or `finance@demo.local`.
 
 **The late-material test:** as admin, open Tedarik (Supply), choose "Tarihi değiştir" on PO-1001, move the date two weeks later and press "Etkisini gör". It lists the orders and jobs that move, their new dates and the lost margin. Nothing is saved until you confirm.
 
@@ -55,6 +55,23 @@ Open http://localhost:8080 and sign in with your `DEMO_PASSWORD` as one of `admi
 - Payments are never changed or deleted, only cancelled with a reason. The invoices they settled open again.
 - These are records. Nothing here moves money at a bank.
 
+### Quality, batch and serial numbers, returns
+
+- A stock card says whether the item gets batch numbers, serial numbers or none, and whether it is checked on arrival or after production.
+- Goods waiting for a check cannot be used or shipped. The planner still counts them as stock.
+- The history of a number shows its supplier shipment, the job that used it and the order it went to. Links between parts and finished products are per job, not per single bicycle.
+- Returned goods wait for a check too, and are not planned as stock until they pass. Finance decides on the credit.
+- Before real use, an accountant must confirm how return invoices and their KDV are recorded.
+
+### Barcodes
+
+- Labels are PDFs. The scan page works with a hand scanner, typing, or a phone camera. Browsers allow the camera only over https (or on localhost).
+
+### Reports
+
+- Sales are delivered orders before KDV. A delivery is on time when it is at the customer by the promised day; a supplier shipment is measured against the first confirmed date.
+- Only roles that may see costs can open the reports, and each figure follows the same permissions as its own page.
+
 ### Log
 
 Every sign-in and every add, change and delete is written with who, when, and the old and new values. The database refuses to change or delete log entries.
@@ -72,8 +89,7 @@ dotnet test tests/Erp.Tests      # drops and rebuilds the database erp_test
 
 ## Not in the prototype yet
 
-- Accounting export
-- Quality control, lots or serial numbers, customer returns, barcodes, dashboards
+- Accounting export, full accounting and machine maintenance
 - The live connection to an e-Fatura integrator
 - Partial deliveries, customer price lists, stock locations
 - Sending email from the software: it opens your own email program

@@ -253,11 +253,104 @@ public static class DemoData
         halfSteel.Uses.Add(new() { BillId = steelBill.Id, Amount = 30000, Taken = 30000 });
         db.AddRange(part, halfSteel, advance);
 
+        await db.SaveChangesAsync();
+        await History();
+
         // One price that runs out soon, to show the warning.
         (await db.SupplierParts.Include(p => p.Prices).SingleAsync(p => p.SupplierItemCode == "FRN-V")).Prices[0].ValidTo = today.AddDays(22);
 
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         db.LogChanges = true;
+
+        // Half a year of finished work, so that the reports have something to show. It leaves today's stock alone.
+        async Task History()
+        {
+            var n = 100;
+            foreach (var (customer, item, quantity, price, currency, days, late) in new[]
+                     {
+                         (shop, city, 12m, 12600m, "TRY", 171, 0), (council, city, 30m, 12200m, "TRY", 158, 0), (german, city, 40m, 272m, "EUR", 139, 4), (logistics, cargo, 12m, 20400m, "TRY", 128, 0), (shop, wheelR, 40m, 1950m, "TRY", 117, 0),
+                         (council, city, 25m, 12900m, "TRY", 104, 6), (german, city, 45m, 276m, "EUR", 92, 0), (shop, city, 14m, 13100m, "TRY", 80, 0), (logistics, cargo, 15m, 20900m, "TRY", 69, 9), (british, city, 35m, 258m, "EUR", 55, 0),
+                         (german, city, 50m, 280m, "EUR", 41, 0), (shop, wheelF, 50m, 1800m, "TRY", 33, 0), (council, city, 28m, 13300m, "TRY", 20, 3), (logistics, cargo, 10m, 21300m, "TRY", 9, 0),
+                     })
+            {
+                var on = today.AddDays(-days);
+                var order = new CustomerOrder
+                {
+                    Number = $"SO-0{++n}", Customer = customer, OrderDate = on.AddDays(-50), Item = item, Quantity = quantity, UnitPrice = price, Currency = currency, RequestedDate = on.AddDays(2 - late), PromisedDate = on.AddDays(2 - late),
+                    DeliveryDays = 2, DeliveredOn = on, PenaltyPctPerDay = 0.3m, PenaltyCapPct = 10, Terms = Incoterm.EXW,
+                };
+                db.Add(order);
+                var steps = await db.RoutingSteps.AsNoTracking().Where(s => s.ItemId == item.Id).OrderBy(s => s.Sequence).ToListAsync();
+                var spoiled = late > 0 ? 1 : 0;
+                var (from, to) = (on.AddDays(-12), on.AddDays(-3));
+                var job = new Job
+                {
+                    Number = $"WO-0{n}", ItemId = item.Id, Quantity = quantity + spoiled, PlannedStart = from, PlannedFinish = to.AddDays(-late), MadeFor = order.Number, Status = JobStatus.Completed, CompletedQuantity = item == city ? quantity + spoiled : quantity, CompletedOn = to, PartsTaken = true, CreatedBy = by,
+                    Steps = steps.Select(s => new JobStep
+                    {
+                        Sequence = s.Sequence, Name = s.Name, NameEn = s.NameEn, WorkCenterId = s.WorkCenterId, SetupHours = s.SetupHours, RunHoursPerUnit = s.RunHoursPerUnit, SubcontractPriceTry = s.SubcontractPriceTry, SubcontractDays = s.SubcontractDays,
+                        GoodQuantity = item == city ? quantity + spoiled : quantity, DoneOn = to, DoneBy = by,
+                    }).ToList(),
+                };
+                db.Add(job);
+                await db.SaveChangesAsync();
+                foreach (var s in steps.Where(s => s.WorkCenterId is not null))
+                {
+                    // Real work rarely matches the plan: paint took longer, assembly got a little faster.
+                    var hours = Math.Round((s.SetupHours + s.RunHoursPerUnit * job.Quantity) * (s.WorkCenterId == painting.Id ? 1.18m : s.WorkCenterId == assembly.Id ? 0.96m : 1.04m) * 4) / 4;
+                    var worker = await db.Employees.FirstAsync(e => db.WorkCenters.Any(w => w.Id == s.WorkCenterId && w.DepartmentId == e.DepartmentId));
+                    for (var d = 0; hours > 0; d++, hours -= 8) db.Add(new TimeEntry { JobId = job.Id, EmployeeId = worker.Id, WorkCenterId = s.WorkCenterId!.Value, Date = to.AddDays(-d), Hours = Math.Min(8, hours), EnteredBy = by });
+                }
+                if (item == city) db.Add(Checked(InspectionSource.Job, job.Number, city, quantity + spoiled, spoiled, to));
+
+                var then = new PlanningService(db, new PastClock(on));
+                var rate = currency == "EUR" ? 52 : 1;
+                var invoice = await new EDocumentService(db, then, new NoGateway()).WriteInvoice(order, null, new InvoiceInput(rate, on.AddDays(30), TransportMode.Road, ""), by);
+                invoice.Status = EDocumentStatus.Accepted;
+                await db.SaveChangesAsync();
+                if (days > 30) db.Add(new Payment
+                {
+                    Number = $"PM-0{n}", Incoming = true, CustomerId = customer.Id, Date = on.AddDays(28 + late), Amount = invoice.Total, Currency = currency, Method = PaymentMethod.Transfer, CreatedBy = by, Uses = [new() { InvoiceId = invoice.Id, Amount = invoice.Total, Taken = invoice.Total }],
+                });
+            }
+            foreach (var (supplier, item, code, quantity, price, currency, days, late, rejected) in new[]
+                     {
+                         (shanghai, hubF, "SH-FH32", 200m, 4.9m, "USD", 150, 9, 12m), (shanghai, hubR, "SH-RH36", 200m, 8.7m, "USD", 146, 0, 5m), (shanghai, drive, "SH-DT7", 150m, 28.5m, "USD", 95, 16, 4m), (germany, drive, "4720-7S", 40m, 44m, "EUR", 74, 0, 0m),
+                         (istanbul, rim, "JNT-28", 300m, 285m, "TRY", 120, 0, 0m), (istanbul, tyre, "LST-28", 200m, 265m, "TRY", 88, 1, 0m), (bursa, steel, "BR-32x1.5", 500m, 62m, "TRY", 62, 0, 0m), (istanbul, rim, "JNT-28", 200m, 310m, "TRY", 38, 0, 0m),
+                     })
+            {
+                var on = today.AddDays(-days);
+                var route = supplier.Routes[0];
+                var number = $"PO-0{++n}";
+                var line = new PurchaseOrderLine { ItemId = item.Id, SupplierItemCode = code, Quantity = quantity, UnitPrice = price, Currency = currency };
+                line.Shipments.Add(new Shipment { Reference = $"{number}/1", Quantity = quantity, ReceivedQuantity = quantity, ConfirmedEta = on.AddDays(-late), Eta = on, ArrivedOn = on, CustomsDays = route.CustomsDays });
+                var po = new PurchaseOrder { Number = number, SupplierId = supplier.Id, Mode = route.Mode, Terms = route.Terms, OrderDate = on.AddDays(-late - route.TransitDays - 15), CreatedBy = by, Lines = [line] };
+                db.Add(po);
+                await db.SaveChangesAsync();
+                if (item.Inspect)
+                {
+                    var check = Checked(InspectionSource.Receipt, $"{number}/1", item, quantity, rejected, on);
+                    check.PurchaseOrderLineId = line.Id;
+                    db.Add(check);
+                }
+                var net = (quantity - rejected) * price;
+                var bill = new Bill { Number = $"F-{n}", SupplierId = supplier.Id, PurchaseOrderId = po.Id, Date = on, DueDate = on.AddDays(30), Currency = currency, Net = net, Total = net, CreatedBy = by };
+                db.Add(bill);
+                await db.SaveChangesAsync();
+                db.Add(new Payment { Number = $"PM-0{n}", SupplierId = supplier.Id, Date = on.AddDays(29), Amount = net, Currency = currency, Method = PaymentMethod.Transfer, CreatedBy = by, Uses = [new() { BillId = bill.Id, Amount = net, Taken = net }] });
+            }
+
+            Inspection Checked(InspectionSource source, string reference, ItemRow item, decimal quantity, decimal rejected, DateOnly on) => new()
+            {
+                Number = $"QC-0{++n}", ItemId = item.Id, Source = source, Reference = reference, Quantity = quantity, Rejected = rejected, CreatedOn = on, DoneOn = on, DoneBy = by, Note = rejected > 0 ? "Çizik" : "",
+                Action = rejected == 0 ? null : source == InspectionSource.Receipt ? RejectAction.ReturnToSupplier : RejectAction.Scrap,
+            };
+        }
+    }
+
+    private sealed class PastClock(DateOnly day) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(day.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
     }
 }

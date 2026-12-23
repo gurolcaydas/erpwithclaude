@@ -19,7 +19,7 @@ public static class SupplyEndpoints
         app.MapGet("/purchases", async (ErpDb db, ClaimsPrincipal user) =>
         {
             var prices = user.Can(Permission.ViewPurchasePrices);
-            return await db.PurchaseOrders.OrderByDescending(p => p.Id).Select(p => new
+            return await db.PurchaseOrders.OrderByDescending(p => p.OrderDate).ThenByDescending(p => p.Id).Select(p => new
             {
                 p.Id, p.Number, p.SupplierId, SupplierName = p.Supplier!.Name, p.Supplier.Email, p.Mode, p.Terms, p.OrderDate, p.CreatedBy,
                 Lines = p.Lines.OrderBy(l => l.Id).Select(l => new

@@ -154,5 +154,13 @@
   "entity.Lot": "Parti veya seri numarası", "entity.QualityCheck": "Kalite kontrol maddesi", "entity.Inspection": "Kalite kontrolü", "entity.InspectionLot": "Kontroldeki numara", "entity.InspectionResult": "Kontrol sonucu", "entity.CustomerReturn": "Müşteri iadesi",
   "field.Barcode": "Barkod", "field.Tracking": "Numara takibi", "field.Inspect": "Kalite kontrolü gerekir", "field.LotId": "Parti / seri", "field.SupplierNumber": "Tedarikçinin numarası", "field.Source": "Kaynak",
   "field.CreatedOn": "Oluşturma tarihi", "field.Min": "En az", "field.Max": "En çok", "field.Rejected": "Reddedilen", "field.Action": "Reddedilen ne oldu", "field.InspectionId": "Kalite kontrolü",
-  "field.Measured": "Ölçülen", "field.Ok": "Uygun", "field.CustomerDocument": "Müşterinin belgesi"
+  "field.Measured": "Ölçülen", "field.Ok": "Uygun", "field.CustomerDocument": "Müşterinin belgesi",
+  "nav.reports": "Raporlar", "reports.today": "Bugün", "reports.orderBook": "Açık siparişler", "reports.openOrders": "{n} sipariş", "reports.margin": "Beklenen kâr", "reports.marginMissing": "Maliyeti eksik: {n}",
+  "reports.lateOrders": "Gecikecek siparişler", "reports.stockValue": "Depodaki malın değeri", "reports.customersOverdue": "Müşterilerden geciken", "reports.suppliersOverdue": "Tedarikçilere geciken", "reports.period": "{a} – {b}", "reports.months": "Dönem",
+  "reports.nMonths": "{n} ay", "reports.sales": "Satışlar", "reports.salesHint": "Teslim edilen siparişler, KDV hariç.", "reports.thousand": "Bin TRY.", "reports.onTime": "Zamanında teslim", "reports.onTimeHint": "Söz verilen günde veya önce müşteride olan teslimatlar.",
+  "reports.ofDeliveries": "{m} teslimattan {n} zamanında", "reports.customers": "Müşteriler", "reports.products": "Ürünler", "reports.salesTry": "Satış (TRY)", "reports.deliveries": "Teslimat", "reports.suppliers": "Tedarikçiler",
+  "reports.suppliersHint": "Zamanında: ilk onaylanan tarihe göre.", "reports.shipments": "Sevkiyat", "reports.daysLate": "Ortalama gecikme (gün)", "reports.bought": "Alım (TRY)", "reports.notChecked": "Kontrol yok", "reports.quality": "Kalite",
+  "reports.returned": "Müşterilerden geri gelen: {m} üründen {n}.", "reports.checked": "Kontrol edilen", "reports.production": "Üretim saatleri", "reports.jobs": "{n} iş emri bitti, {m} tanesi zamanında.", "reports.plannedHours": "Planlanan saat", "reports.difference": "Fark",
+  "reports.excel": "Excel için indir",
+  "supply.finished": "Biten satın almalar ({n})"
 }
