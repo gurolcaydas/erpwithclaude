@@ -1,0 +1,72 @@
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Erp.Api;
+using Erp.Api.Data;
+using Erp.Api.Endpoints;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddDbContext<ErpDb>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("Erp")));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
+builder.Services.AddScoped<PlanningService>();
+builder.Services.AddScoped<DocumentBuilder>();
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddExceptionHandler<RuleExceptionHandler>();
+builder.Services.AddProblemDetails();
+builder.Services.AddAuthentication("cookie").AddCookie("cookie", o =>
+{
+    o.Cookie.Name = "erp";
+    o.Cookie.HttpOnly = true;
+    o.Cookie.SameSite = SameSiteMode.Strict;
+    o.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+    o.ExpireTimeSpan = TimeSpan.FromHours(10);
+    o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
+    o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
+    // A changed role or a closed account takes effect at once, not when the cookie runs out.
+    o.Events.OnValidatePrincipal = async c =>
+    {
+        var db = c.HttpContext.RequestServices.GetRequiredService<ErpDb>();
+        var id = int.Parse(c.Principal!.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
+        var role = c.Principal.FindFirst(System.Security.Claims.ClaimTypes.Role)!.Value;
+        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id && u.Active);
+        if (user is null || user.Role.ToString() != role) c.RejectPrincipal();
+    };
+});
+builder.Services.AddAuthorizationBuilder().SetFallbackPolicy(null);
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    o.AddPolicy("login", http => RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("LoginAttemptsPerMinute", 10), Window = TimeSpan.FromMinutes(1) }));
+});
+
+var app = builder.Build();
+app.UseExceptionHandler();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
+var api = app.MapGroup("/api").RequireAuthorization();
+api.MapAuth();
+api.MapProducts();
+api.MapPlan();
+api.MapSupply();
+api.MapJobs();
+app.MapFallback("/api/{**rest}", () => Results.NotFound());
+app.MapFallbackToFile("index.html");
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<ErpDb>();
+    await db.Database.MigrateAsync();
+    if (app.Configuration["Demo:Password"] is { Length: > 0 } password)
+        await DemoData.Seed(db, scope.ServiceProvider.GetRequiredService<PlanningService>(), scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>(), password);
+}
+app.Run();
+
+public partial class Program;
