@@ -1,0 +1,47 @@
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: erp, POSTGRES_PASSWORD: erp }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U erp" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test tests/Erp.Tests
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npm run build
+  # The steps of docs/install.md, on a computer that has never seen the ERP
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh start.sh
+      - name: Sign in with the password from the README
+        run: |
+          curl -fsS http://localhost:8080/api/login -H 'Content-Type: application/json' \
+            -d '{"email":"admin@demo.local","password":"erp-test-2026"}'
+      - run: sh start.sh stop

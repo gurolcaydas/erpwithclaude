@@ -1,0 +1,29 @@
+name: Problem / Sorun
+description: Something does not work or shows a wrong number. Türkçe yazabilirsiniz.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not paste passwords or real customer data. / Parola veya gerçek müşteri verisi yazmayın.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / Ne oldu, ne bekliyordunuz?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to repeat it / Tekrarlamak için adımlar
+      placeholder: "1. Signed in as sales@demo.local  2. Opened Quotes  3. ..."
+    validations: { required: true }
+  - type: input
+    id: where
+    attributes:
+      label: Computer and browser / Bilgisayar ve tarayıcı
+      placeholder: Mac, Safari
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error text / Hata metni
+      description: "From Terminal, or from: docker compose logs --tail 50 erp"
+      render: text

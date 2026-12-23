@@ -1,0 +1,78 @@
+using Erp.Api.Data;
+using Erp.Core;
+using Microsoft.EntityFrameworkCore;
+
+namespace Erp.Api;
+
+/// <summary>Reads the database into the engine's model.</summary>
+public class PlanningService(ErpDb db, TimeProvider clock)
+{
+    public static readonly TimeZoneInfo Istanbul = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
+
+    public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Istanbul).DateTime);
+    public DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, Istanbul);
+    public DateTime LocalNow => Local(Now);
+    public DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    public async Task<Plan> Plan(Scenario? scenario = null) => Planner.Run(await Load(), Today, scenario);
+
+    /// <param name="work">Maintenance to count instead of what is on record, for a what-if.</param>
+    public async Task<PlanningData> Load(IReadOnlyList<ExpectedWork>? work = null)
+    {
+        var downtime = (work ?? await MaintenanceWork.Load(db, Today)).Select(w => w.Downtime).ToLookup(d => d.LineId);
+        var holidays = await db.Holidays.Select(h => h.Date).ToHashSetAsync();
+        var saturdays = await db.WorkingSaturdays.Select(s => s.Date).ToHashSetAsync();
+        var parts = await db.SupplierParts.AsNoTracking().Where(p => p.Preferred).Include(p => p.Supplier!.Routes).Include(p => p.Prices).ToListAsync();
+        var overhead = await db.Settings.Select(s => s.OverheadPct).SingleAsync();
+        return new PlanningData(
+            await db.Items.AsNoTracking().OrderBy(i => i.Id).Select(i => new Item(i.Id, i.Code, i.Name, i.NameEn, i.Type, i.StockUnit, i.WholeUnits,
+                i.PurchaseUnit, i.PurchaseToStock, i.WeightKg, i.InboundDays, i.JobLotSize, i.SafetyStock)).ToListAsync(),
+            await db.BomLines.Select(b => new BomLine(b.Id, b.ParentId, b.ComponentId, b.Quantity, b.ScrapPct, b.ValidFrom, b.ValidTo)).ToListAsync(),
+            await db.RoutingSteps.Select(r => new RoutingStep(r.ItemId, r.Sequence, r.Name, r.WorkCenterId, r.SetupHours, r.RunHoursPerUnit, r.SubcontractPriceTry, r.SubcontractDays)).ToListAsync(),
+            (await db.WorkCenters.AsNoTracking().Include(w => w.Lines.Where(l => l.Active)).ThenInclude(l => l.Shifts).ThenInclude(s => s.Shift).Include(w => w.Lines.Where(l => l.Active)).ThenInclude(l => l.Days)
+                .AsSplitQuery().OrderBy(w => w.Id).ToListAsync()).Select(w => new WorkCenter(w.Id, w.Code, w.Name,
+                    w.Lines.Where(l => l.HoursPerDay > 0).OrderBy(l => l.Code).Select(l => new Line(l.Id, l.Code, l.HoursPerDay,
+                        Downtime.Block(l.Days.ToDictionary(d => d.Date, d => d.Hours), l.HoursPerDay, holidays, saturdays, downtime[l.Id]))).ToList())).ToList(),
+            await Rates(),
+            parts.ToDictionary(p => p.ItemId, p => Option(p, p.Supplier!.Routes.Single(r => r.Id == p.PreferredRouteId))),
+            await db.ExchangeRates.Select(r => new ExchangeRate(r.Currency, r.RateToTry, r.ValidFrom, r.ValidTo)).ToListAsync(),
+            await StockAndHold(),
+            await db.Shipments.Where(s => s.ArrivedOn == null && s.CancelledOn == null).Select(s => new OpenShipment(s.Id, s.Reference, s.Line!.ItemId, s.Quantity - s.ReceivedQuantity, s.Eta, s.CustomsDays, s.ExtraCostTry)).ToListAsync(),
+            (await db.Jobs.AsNoTracking().Where(j => j.Status == JobStatus.Released).Include(j => j.Steps).ToListAsync()).Select(Open).ToList(),
+            await db.Orders.Where(o => o.DeliveredOn == null && o.CancelledOn == null).Select(o => new OrderDemand(o.Id, o.Number, o.Customer!.Name, o.ItemId, o.Quantity, o.UnitPrice, o.Currency,
+                o.RequestedDate, o.PromisedDate, o.DeliveryDays, o.PenaltyPctPerDay, o.PenaltyCapPct,
+                new DeliveryCharges(o.Terms, o.Currency, o.OriginCharges, o.Freight, o.Insurance, o.ImportDutyPct, o.ImportFees))).ToListAsync(),
+            holidays, saturdays,
+            overhead);
+    }
+
+    private static OpenJob Open(Job j)
+    {
+        var steps = j.Steps.OrderBy(s => s.Sequence).ToList();
+        var lines = new Dictionary<int, int>();
+        foreach (var s in steps.Where(s => s.DoneOn is null))
+            if (s is { WorkCenterId: { } center, LineId: { } line }) lines.TryAdd(center, line);
+        return new OpenJob(j.Id, j.Number, j.ItemId, steps.LastOrDefault(s => s.DoneOn != null)?.GoodQuantity ?? j.Quantity, j.PlannedStart, lines,
+            steps.Where(s => s.DoneOn is null).Select(s => new RoutingStep(j.ItemId, s.Sequence, s.Name, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, s.SubcontractPriceTry, s.SubcontractDays)).ToList(), j.PartsTaken);
+    }
+
+    public Task<List<WorkCenterRate>> Rates() =>
+        db.WorkCenterRates.Select(r => new WorkCenterRate(r.WorkCenterId, r.LabourPerHourTry, r.MachinePerHourTry, r.ValidFrom, r.ValidTo)).ToListAsync();
+
+    public static SupplyOption Option(SupplierPart p, SupplierRoute r) => new(
+        p.ItemId, p.Id, r.Id, p.Supplier!.Code, p.Supplier.Name, r.Mode, p.LeadTimeDays, r.TransitDays, r.CustomsDays, p.MinOrderQty, p.LotSize,
+        r.Terms, r.OriginCharges, r.FreightPerKg, r.Currency, r.InsurancePct, r.ForwardingFee, r.CustomsFeeTry, p.DutyPct, p.ImportVatPct,
+        p.Prices.Select(x => new PriceTier(x.MinQuantity, x.Price, x.Currency, x.ValidFrom, x.ValidTo)).ToList());
+
+    /// <summary>The plan counts goods that wait for a quality check, or it would buy them twice. Customer returns are not counted, because many fail.</summary>
+    private async Task<Dictionary<int, decimal>> StockAndHold()
+    {
+        var stock = await db.StockMovements.GroupBy(m => m.ItemId).Select(g => new { g.Key, Quantity = g.Sum(m => m.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Quantity);
+        foreach (var x in await db.Inspections.Where(i => i.DoneOn == null && i.Source != InspectionSource.Return).GroupBy(i => i.ItemId).Select(g => new { g.Key, Quantity = g.Sum(i => i.Quantity) }).ToListAsync())
+            stock[x.Key] = stock.GetValueOrDefault(x.Key) + x.Quantity;
+        return stock;
+    }
+
+    /// <summary>What can be used now, without goods on hold.</summary>
+    public async Task<decimal> StockOf(int itemId) => await db.StockMovements.Where(m => m.ItemId == itemId).SumAsync(m => m.Quantity);
+}
