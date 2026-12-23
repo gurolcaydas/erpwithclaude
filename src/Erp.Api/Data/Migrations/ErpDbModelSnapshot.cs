@@ -148,6 +148,9 @@ namespace Erp.Api.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("AccountId")
+                        .HasColumnType("integer");
+
                     b.Property<DateOnly?>("CancelledOn")
                         .HasColumnType("date");
 
@@ -201,6 +204,8 @@ namespace Erp.Api.Data.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
 
                     b.HasIndex("CustomerId");
 
@@ -1374,6 +1379,962 @@ namespace Erp.Api.Data.Migrations
                     b.ToTable("JobSteps");
                 });
 
+            modelBuilder.Entity("Erp.Api.Data.JournalEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("DocumentDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("ReversesId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("ReversesId")
+                        .IsUnique();
+
+                    b.HasIndex("Source");
+
+                    b.ToTable("JournalEntries");
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.JournalLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AccountId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("CurrencyAmount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<int?>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EntryId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("SupplierId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("EntryId");
+
+                    b.HasIndex("SupplierId");
+
+                    b.ToTable("JournalLines");
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.LedgerAccount", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+                    NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<int>("Id"), 1000L, null, null, null, null, null);
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("LedgerAccounts");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 100,
+                            Active = true,
+                            Code = "100",
+                            Name = "Kasa",
+                            NameEn = "Cash"
+                        },
+                        new
+                        {
+                            Id = 101,
+                            Active = true,
+                            Code = "101",
+                            Name = "Alınan Çekler",
+                            NameEn = "Cheques received"
+                        },
+                        new
+                        {
+                            Id = 102,
+                            Active = true,
+                            Code = "102",
+                            Name = "Bankalar",
+                            NameEn = "Banks"
+                        },
+                        new
+                        {
+                            Id = 103,
+                            Active = true,
+                            Code = "103",
+                            Name = "Verilen Çekler ve Ödeme Emirleri (-)",
+                            NameEn = "Cheques given and payment orders (-)"
+                        },
+                        new
+                        {
+                            Id = 108,
+                            Active = true,
+                            Code = "108",
+                            Name = "Diğer Hazır Değerler",
+                            NameEn = "Other liquid assets"
+                        },
+                        new
+                        {
+                            Id = 120,
+                            Active = true,
+                            Code = "120",
+                            Name = "Alıcılar",
+                            NameEn = "Customers"
+                        },
+                        new
+                        {
+                            Id = 121,
+                            Active = true,
+                            Code = "121",
+                            Name = "Alacak Senetleri",
+                            NameEn = "Notes receivable"
+                        },
+                        new
+                        {
+                            Id = 126,
+                            Active = true,
+                            Code = "126",
+                            Name = "Verilen Depozito ve Teminatlar",
+                            NameEn = "Deposits given"
+                        },
+                        new
+                        {
+                            Id = 128,
+                            Active = true,
+                            Code = "128",
+                            Name = "Şüpheli Ticari Alacaklar",
+                            NameEn = "Doubtful trade receivables"
+                        },
+                        new
+                        {
+                            Id = 129,
+                            Active = true,
+                            Code = "129",
+                            Name = "Şüpheli Ticari Alacaklar Karşılığı (-)",
+                            NameEn = "Provision for doubtful receivables (-)"
+                        },
+                        new
+                        {
+                            Id = 131,
+                            Active = true,
+                            Code = "131",
+                            Name = "Ortaklardan Alacaklar",
+                            NameEn = "Due from shareholders"
+                        },
+                        new
+                        {
+                            Id = 136,
+                            Active = true,
+                            Code = "136",
+                            Name = "Diğer Çeşitli Alacaklar",
+                            NameEn = "Other receivables"
+                        },
+                        new
+                        {
+                            Id = 150,
+                            Active = true,
+                            Code = "150",
+                            Name = "İlk Madde ve Malzeme",
+                            NameEn = "Raw materials"
+                        },
+                        new
+                        {
+                            Id = 151,
+                            Active = true,
+                            Code = "151",
+                            Name = "Yarı Mamuller - Üretim",
+                            NameEn = "Work in progress"
+                        },
+                        new
+                        {
+                            Id = 152,
+                            Active = true,
+                            Code = "152",
+                            Name = "Mamuller",
+                            NameEn = "Finished goods"
+                        },
+                        new
+                        {
+                            Id = 153,
+                            Active = true,
+                            Code = "153",
+                            Name = "Ticari Mallar",
+                            NameEn = "Merchandise"
+                        },
+                        new
+                        {
+                            Id = 157,
+                            Active = true,
+                            Code = "157",
+                            Name = "Diğer Stoklar",
+                            NameEn = "Other stock"
+                        },
+                        new
+                        {
+                            Id = 159,
+                            Active = true,
+                            Code = "159",
+                            Name = "Verilen Sipariş Avansları",
+                            NameEn = "Advances given to suppliers"
+                        },
+                        new
+                        {
+                            Id = 180,
+                            Active = true,
+                            Code = "180",
+                            Name = "Gelecek Aylara Ait Giderler",
+                            NameEn = "Prepaid expenses"
+                        },
+                        new
+                        {
+                            Id = 190,
+                            Active = true,
+                            Code = "190",
+                            Name = "Devreden KDV",
+                            NameEn = "VAT carried forward"
+                        },
+                        new
+                        {
+                            Id = 191,
+                            Active = true,
+                            Code = "191",
+                            Name = "İndirilecek KDV",
+                            NameEn = "Deductible VAT"
+                        },
+                        new
+                        {
+                            Id = 193,
+                            Active = true,
+                            Code = "193",
+                            Name = "Peşin Ödenen Vergiler ve Fonlar",
+                            NameEn = "Prepaid taxes"
+                        },
+                        new
+                        {
+                            Id = 195,
+                            Active = true,
+                            Code = "195",
+                            Name = "İş Avansları",
+                            NameEn = "Work advances"
+                        },
+                        new
+                        {
+                            Id = 196,
+                            Active = true,
+                            Code = "196",
+                            Name = "Personel Avansları",
+                            NameEn = "Employee advances"
+                        },
+                        new
+                        {
+                            Id = 197,
+                            Active = true,
+                            Code = "197",
+                            Name = "Sayım ve Tesellüm Noksanları",
+                            NameEn = "Count shortages"
+                        },
+                        new
+                        {
+                            Id = 250,
+                            Active = true,
+                            Code = "250",
+                            Name = "Arazi ve Arsalar",
+                            NameEn = "Land"
+                        },
+                        new
+                        {
+                            Id = 252,
+                            Active = true,
+                            Code = "252",
+                            Name = "Binalar",
+                            NameEn = "Buildings"
+                        },
+                        new
+                        {
+                            Id = 253,
+                            Active = true,
+                            Code = "253",
+                            Name = "Tesis, Makine ve Cihazlar",
+                            NameEn = "Plant and machinery"
+                        },
+                        new
+                        {
+                            Id = 254,
+                            Active = true,
+                            Code = "254",
+                            Name = "Taşıtlar",
+                            NameEn = "Vehicles"
+                        },
+                        new
+                        {
+                            Id = 255,
+                            Active = true,
+                            Code = "255",
+                            Name = "Demirbaşlar",
+                            NameEn = "Furniture and fixtures"
+                        },
+                        new
+                        {
+                            Id = 257,
+                            Active = true,
+                            Code = "257",
+                            Name = "Birikmiş Amortismanlar (-)",
+                            NameEn = "Accumulated depreciation (-)"
+                        },
+                        new
+                        {
+                            Id = 260,
+                            Active = true,
+                            Code = "260",
+                            Name = "Haklar",
+                            NameEn = "Rights"
+                        },
+                        new
+                        {
+                            Id = 268,
+                            Active = true,
+                            Code = "268",
+                            Name = "Birikmiş Amortismanlar (-)",
+                            NameEn = "Accumulated amortisation (-)"
+                        },
+                        new
+                        {
+                            Id = 280,
+                            Active = true,
+                            Code = "280",
+                            Name = "Gelecek Yıllara Ait Giderler",
+                            NameEn = "Expenses of later years"
+                        },
+                        new
+                        {
+                            Id = 300,
+                            Active = true,
+                            Code = "300",
+                            Name = "Banka Kredileri",
+                            NameEn = "Bank loans"
+                        },
+                        new
+                        {
+                            Id = 309,
+                            Active = true,
+                            Code = "309",
+                            Name = "Diğer Mali Borçlar",
+                            NameEn = "Other financial liabilities"
+                        },
+                        new
+                        {
+                            Id = 320,
+                            Active = true,
+                            Code = "320",
+                            Name = "Satıcılar",
+                            NameEn = "Suppliers"
+                        },
+                        new
+                        {
+                            Id = 321,
+                            Active = true,
+                            Code = "321",
+                            Name = "Borç Senetleri",
+                            NameEn = "Notes payable"
+                        },
+                        new
+                        {
+                            Id = 326,
+                            Active = true,
+                            Code = "326",
+                            Name = "Alınan Depozito ve Teminatlar",
+                            NameEn = "Deposits received"
+                        },
+                        new
+                        {
+                            Id = 331,
+                            Active = true,
+                            Code = "331",
+                            Name = "Ortaklara Borçlar",
+                            NameEn = "Due to shareholders"
+                        },
+                        new
+                        {
+                            Id = 335,
+                            Active = true,
+                            Code = "335",
+                            Name = "Personele Borçlar",
+                            NameEn = "Due to employees"
+                        },
+                        new
+                        {
+                            Id = 336,
+                            Active = true,
+                            Code = "336",
+                            Name = "Diğer Çeşitli Borçlar",
+                            NameEn = "Other payables"
+                        },
+                        new
+                        {
+                            Id = 340,
+                            Active = true,
+                            Code = "340",
+                            Name = "Alınan Sipariş Avansları",
+                            NameEn = "Advances received from customers"
+                        },
+                        new
+                        {
+                            Id = 360,
+                            Active = true,
+                            Code = "360",
+                            Name = "Ödenecek Vergi ve Fonlar",
+                            NameEn = "Taxes payable"
+                        },
+                        new
+                        {
+                            Id = 361,
+                            Active = true,
+                            Code = "361",
+                            Name = "Ödenecek Sosyal Güvenlik Kesintileri",
+                            NameEn = "Social security payable"
+                        },
+                        new
+                        {
+                            Id = 368,
+                            Active = true,
+                            Code = "368",
+                            Name = "Vadesi Geçmiş Ertelenmiş veya Taksitlendirilmiş Vergi ve Diğer Yükümlülükler",
+                            NameEn = "Overdue or deferred taxes"
+                        },
+                        new
+                        {
+                            Id = 370,
+                            Active = true,
+                            Code = "370",
+                            Name = "Dönem Kârı Vergi ve Diğer Yasal Yükümlülük Karşılıkları",
+                            NameEn = "Provision for tax on profit"
+                        },
+                        new
+                        {
+                            Id = 371,
+                            Active = true,
+                            Code = "371",
+                            Name = "Dönem Kârının Peşin Ödenen Vergi ve Diğer Yükümlülükleri (-)",
+                            NameEn = "Prepaid tax on profit (-)"
+                        },
+                        new
+                        {
+                            Id = 372,
+                            Active = true,
+                            Code = "372",
+                            Name = "Kıdem Tazminatı Karşılığı",
+                            NameEn = "Provision for severance pay"
+                        },
+                        new
+                        {
+                            Id = 380,
+                            Active = true,
+                            Code = "380",
+                            Name = "Gelecek Aylara Ait Gelirler",
+                            NameEn = "Deferred income"
+                        },
+                        new
+                        {
+                            Id = 391,
+                            Active = true,
+                            Code = "391",
+                            Name = "Hesaplanan KDV",
+                            NameEn = "VAT charged"
+                        },
+                        new
+                        {
+                            Id = 397,
+                            Active = true,
+                            Code = "397",
+                            Name = "Sayım ve Tesellüm Fazlaları",
+                            NameEn = "Count surpluses"
+                        },
+                        new
+                        {
+                            Id = 400,
+                            Active = true,
+                            Code = "400",
+                            Name = "Banka Kredileri (uzun vadeli)",
+                            NameEn = "Bank loans (long term)"
+                        },
+                        new
+                        {
+                            Id = 472,
+                            Active = true,
+                            Code = "472",
+                            Name = "Kıdem Tazminatı Karşılığı (uzun vadeli)",
+                            NameEn = "Provision for severance pay (long term)"
+                        },
+                        new
+                        {
+                            Id = 500,
+                            Active = true,
+                            Code = "500",
+                            Name = "Sermaye",
+                            NameEn = "Capital"
+                        },
+                        new
+                        {
+                            Id = 501,
+                            Active = true,
+                            Code = "501",
+                            Name = "Ödenmemiş Sermaye (-)",
+                            NameEn = "Unpaid capital (-)"
+                        },
+                        new
+                        {
+                            Id = 540,
+                            Active = true,
+                            Code = "540",
+                            Name = "Yasal Yedekler",
+                            NameEn = "Legal reserves"
+                        },
+                        new
+                        {
+                            Id = 570,
+                            Active = true,
+                            Code = "570",
+                            Name = "Geçmiş Yıllar Kârları",
+                            NameEn = "Profits of earlier years"
+                        },
+                        new
+                        {
+                            Id = 580,
+                            Active = true,
+                            Code = "580",
+                            Name = "Geçmiş Yıllar Zararları (-)",
+                            NameEn = "Losses of earlier years (-)"
+                        },
+                        new
+                        {
+                            Id = 590,
+                            Active = true,
+                            Code = "590",
+                            Name = "Dönem Net Kârı",
+                            NameEn = "Net profit of the year"
+                        },
+                        new
+                        {
+                            Id = 591,
+                            Active = true,
+                            Code = "591",
+                            Name = "Dönem Net Zararı (-)",
+                            NameEn = "Net loss of the year (-)"
+                        },
+                        new
+                        {
+                            Id = 600,
+                            Active = true,
+                            Code = "600",
+                            Name = "Yurt İçi Satışlar",
+                            NameEn = "Domestic sales"
+                        },
+                        new
+                        {
+                            Id = 601,
+                            Active = true,
+                            Code = "601",
+                            Name = "Yurt Dışı Satışlar",
+                            NameEn = "Export sales"
+                        },
+                        new
+                        {
+                            Id = 602,
+                            Active = true,
+                            Code = "602",
+                            Name = "Diğer Gelirler",
+                            NameEn = "Other revenue"
+                        },
+                        new
+                        {
+                            Id = 610,
+                            Active = true,
+                            Code = "610",
+                            Name = "Satıştan İadeler (-)",
+                            NameEn = "Sales returns (-)"
+                        },
+                        new
+                        {
+                            Id = 611,
+                            Active = true,
+                            Code = "611",
+                            Name = "Satış İskontoları (-)",
+                            NameEn = "Sales discounts (-)"
+                        },
+                        new
+                        {
+                            Id = 612,
+                            Active = true,
+                            Code = "612",
+                            Name = "Diğer İndirimler (-)",
+                            NameEn = "Other deductions (-)"
+                        },
+                        new
+                        {
+                            Id = 620,
+                            Active = true,
+                            Code = "620",
+                            Name = "Satılan Mamuller Maliyeti (-)",
+                            NameEn = "Cost of products sold (-)"
+                        },
+                        new
+                        {
+                            Id = 621,
+                            Active = true,
+                            Code = "621",
+                            Name = "Satılan Ticari Mallar Maliyeti (-)",
+                            NameEn = "Cost of merchandise sold (-)"
+                        },
+                        new
+                        {
+                            Id = 622,
+                            Active = true,
+                            Code = "622",
+                            Name = "Satılan Hizmet Maliyeti (-)",
+                            NameEn = "Cost of services sold (-)"
+                        },
+                        new
+                        {
+                            Id = 623,
+                            Active = true,
+                            Code = "623",
+                            Name = "Diğer Satışların Maliyeti (-)",
+                            NameEn = "Cost of other sales (-)"
+                        },
+                        new
+                        {
+                            Id = 630,
+                            Active = true,
+                            Code = "630",
+                            Name = "Araştırma ve Geliştirme Giderleri (-)",
+                            NameEn = "Research and development (-)"
+                        },
+                        new
+                        {
+                            Id = 631,
+                            Active = true,
+                            Code = "631",
+                            Name = "Pazarlama, Satış ve Dağıtım Giderleri (-)",
+                            NameEn = "Marketing, sales and distribution (-)"
+                        },
+                        new
+                        {
+                            Id = 632,
+                            Active = true,
+                            Code = "632",
+                            Name = "Genel Yönetim Giderleri (-)",
+                            NameEn = "General administration (-)"
+                        },
+                        new
+                        {
+                            Id = 642,
+                            Active = true,
+                            Code = "642",
+                            Name = "Faiz Gelirleri",
+                            NameEn = "Interest income"
+                        },
+                        new
+                        {
+                            Id = 646,
+                            Active = true,
+                            Code = "646",
+                            Name = "Kambiyo Kârları",
+                            NameEn = "Exchange gains"
+                        },
+                        new
+                        {
+                            Id = 649,
+                            Active = true,
+                            Code = "649",
+                            Name = "Diğer Olağan Gelir ve Kârlar",
+                            NameEn = "Other ordinary income"
+                        },
+                        new
+                        {
+                            Id = 654,
+                            Active = true,
+                            Code = "654",
+                            Name = "Karşılık Giderleri (-)",
+                            NameEn = "Provision expenses (-)"
+                        },
+                        new
+                        {
+                            Id = 656,
+                            Active = true,
+                            Code = "656",
+                            Name = "Kambiyo Zararları (-)",
+                            NameEn = "Exchange losses (-)"
+                        },
+                        new
+                        {
+                            Id = 659,
+                            Active = true,
+                            Code = "659",
+                            Name = "Diğer Olağan Gider ve Zararlar (-)",
+                            NameEn = "Other ordinary expenses (-)"
+                        },
+                        new
+                        {
+                            Id = 660,
+                            Active = true,
+                            Code = "660",
+                            Name = "Kısa Vadeli Borçlanma Giderleri (-)",
+                            NameEn = "Short-term borrowing costs (-)"
+                        },
+                        new
+                        {
+                            Id = 661,
+                            Active = true,
+                            Code = "661",
+                            Name = "Uzun Vadeli Borçlanma Giderleri (-)",
+                            NameEn = "Long-term borrowing costs (-)"
+                        },
+                        new
+                        {
+                            Id = 679,
+                            Active = true,
+                            Code = "679",
+                            Name = "Diğer Olağandışı Gelir ve Kârlar",
+                            NameEn = "Other extraordinary income"
+                        },
+                        new
+                        {
+                            Id = 689,
+                            Active = true,
+                            Code = "689",
+                            Name = "Diğer Olağandışı Gider ve Zararlar (-)",
+                            NameEn = "Other extraordinary expenses (-)"
+                        },
+                        new
+                        {
+                            Id = 690,
+                            Active = true,
+                            Code = "690",
+                            Name = "Dönem Kârı veya Zararı",
+                            NameEn = "Profit or loss of the year"
+                        },
+                        new
+                        {
+                            Id = 691,
+                            Active = true,
+                            Code = "691",
+                            Name = "Dönem Kârı Vergi ve Diğer Yasal Yükümlülük Karşılıkları (-)",
+                            NameEn = "Tax on profit (-)"
+                        },
+                        new
+                        {
+                            Id = 692,
+                            Active = true,
+                            Code = "692",
+                            Name = "Dönem Net Kârı veya Zararı",
+                            NameEn = "Net profit or loss of the year"
+                        },
+                        new
+                        {
+                            Id = 710,
+                            Active = true,
+                            Code = "710",
+                            Name = "Direkt İlk Madde ve Malzeme Giderleri",
+                            NameEn = "Direct materials"
+                        },
+                        new
+                        {
+                            Id = 711,
+                            Active = true,
+                            Code = "711",
+                            Name = "Direkt İlk Madde ve Malzeme Yansıtma",
+                            NameEn = "Direct materials reflected"
+                        },
+                        new
+                        {
+                            Id = 720,
+                            Active = true,
+                            Code = "720",
+                            Name = "Direkt İşçilik Giderleri",
+                            NameEn = "Direct labour"
+                        },
+                        new
+                        {
+                            Id = 721,
+                            Active = true,
+                            Code = "721",
+                            Name = "Direkt İşçilik Giderleri Yansıtma",
+                            NameEn = "Direct labour reflected"
+                        },
+                        new
+                        {
+                            Id = 730,
+                            Active = true,
+                            Code = "730",
+                            Name = "Genel Üretim Giderleri",
+                            NameEn = "Production overhead"
+                        },
+                        new
+                        {
+                            Id = 731,
+                            Active = true,
+                            Code = "731",
+                            Name = "Genel Üretim Giderleri Yansıtma",
+                            NameEn = "Production overhead reflected"
+                        },
+                        new
+                        {
+                            Id = 740,
+                            Active = true,
+                            Code = "740",
+                            Name = "Hizmet Üretim Maliyeti",
+                            NameEn = "Cost of services"
+                        },
+                        new
+                        {
+                            Id = 741,
+                            Active = true,
+                            Code = "741",
+                            Name = "Hizmet Üretim Maliyeti Yansıtma",
+                            NameEn = "Cost of services reflected"
+                        },
+                        new
+                        {
+                            Id = 750,
+                            Active = true,
+                            Code = "750",
+                            Name = "Araştırma ve Geliştirme Giderleri",
+                            NameEn = "Research and development"
+                        },
+                        new
+                        {
+                            Id = 751,
+                            Active = true,
+                            Code = "751",
+                            Name = "Araştırma ve Geliştirme Giderleri Yansıtma",
+                            NameEn = "Research and development reflected"
+                        },
+                        new
+                        {
+                            Id = 760,
+                            Active = true,
+                            Code = "760",
+                            Name = "Pazarlama, Satış ve Dağıtım Giderleri",
+                            NameEn = "Marketing, sales and distribution"
+                        },
+                        new
+                        {
+                            Id = 761,
+                            Active = true,
+                            Code = "761",
+                            Name = "Pazarlama, Satış ve Dağıtım Giderleri Yansıtma",
+                            NameEn = "Marketing, sales and distribution reflected"
+                        },
+                        new
+                        {
+                            Id = 770,
+                            Active = true,
+                            Code = "770",
+                            Name = "Genel Yönetim Giderleri",
+                            NameEn = "General administration"
+                        },
+                        new
+                        {
+                            Id = 771,
+                            Active = true,
+                            Code = "771",
+                            Name = "Genel Yönetim Giderleri Yansıtma",
+                            NameEn = "General administration reflected"
+                        },
+                        new
+                        {
+                            Id = 780,
+                            Active = true,
+                            Code = "780",
+                            Name = "Finansman Giderleri",
+                            NameEn = "Financing expenses"
+                        },
+                        new
+                        {
+                            Id = 781,
+                            Active = true,
+                            Code = "781",
+                            Name = "Finansman Giderleri Yansıtma",
+                            NameEn = "Financing expenses reflected"
+                        });
+                });
+
             modelBuilder.Entity("Erp.Api.Data.LineDay", b =>
                 {
                     b.Property<int>("LineId")
@@ -2176,6 +3137,12 @@ namespace Erp.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateOnly?>("BooksClosedUntil")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("BooksStart")
+                        .HasColumnType("date");
+
                     b.Property<string>("City")
                         .IsRequired()
                         .HasColumnType("text");
@@ -2867,6 +3834,11 @@ namespace Erp.Api.Data.Migrations
 
             modelBuilder.Entity("Erp.Api.Data.Bill", b =>
                 {
+                    b.HasOne("Erp.Api.Data.LedgerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Erp.Api.Data.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
@@ -3123,6 +4095,43 @@ namespace Erp.Api.Data.Migrations
                     b.Navigation("Line");
 
                     b.Navigation("WorkCenter");
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.JournalEntry", b =>
+                {
+                    b.HasOne("Erp.Api.Data.JournalEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ReversesId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.JournalLine", b =>
+                {
+                    b.HasOne("Erp.Api.Data.LedgerAccount", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Erp.Api.Data.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Erp.Api.Data.JournalEntry", "Entry")
+                        .WithMany("Lines")
+                        .HasForeignKey("EntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Erp.Api.Data.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Account");
+
+                    b.Navigation("Entry");
                 });
 
             modelBuilder.Entity("Erp.Api.Data.LineDay", b =>
@@ -3552,6 +4561,11 @@ namespace Erp.Api.Data.Migrations
                     b.Navigation("Steps");
 
                     b.Navigation("Times");
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.JournalEntry", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("Erp.Api.Data.MaintenanceJob", b =>

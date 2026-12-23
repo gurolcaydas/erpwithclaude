@@ -45,6 +45,9 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
     public DbSet<Machine> Machines => Set<Machine>();
     public DbSet<MaintenancePlan> MaintenancePlans => Set<MaintenancePlan>();
     public DbSet<MaintenanceJob> MaintenanceJobs => Set<MaintenanceJob>();
+    public DbSet<LedgerAccount> LedgerAccounts => Set<LedgerAccount>();
+    public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
+    public DbSet<JournalLine> JournalLines => Set<JournalLine>();
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
@@ -172,6 +175,19 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
         m.Entity<MaintenanceJob>().HasOne<MaintenancePlan>().WithMany().HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<MaintenanceJob>().Property(x => x.Version).IsRowVersion();
         m.Entity<MaintenancePart>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<LedgerAccount>().HasIndex(x => x.Code).IsUnique();
+        // Our own accounts start above the codes used as ids of the uniform chart.
+        m.Entity<LedgerAccount>().Property(x => x.Id).HasIdentityOptions(startValue: 1000);
+        m.Entity<LedgerAccount>().HasData(ChartOfAccounts.Start);
+        m.Entity<JournalEntry>().HasIndex(x => x.Number).IsUnique();
+        m.Entity<JournalEntry>().HasIndex(x => x.ReversesId).IsUnique();
+        m.Entity<JournalEntry>().HasIndex(x => x.Source);
+        m.Entity<JournalEntry>().HasOne<JournalEntry>().WithMany().HasForeignKey(x => x.ReversesId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<JournalEntry>().HasMany(x => x.Lines).WithOne(x => x.Entry).HasForeignKey(x => x.EntryId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<JournalLine>().HasOne(x => x.Account).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<JournalLine>().HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<JournalLine>().HasOne<Supplier>().WithMany().HasForeignKey(x => x.SupplierId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Bill>().HasOne<LedgerAccount>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<Contact>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
         m.Entity<Activity>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
         m.Entity<Activity>().HasOne(x => x.Contact).WithMany().OnDelete(DeleteBehavior.Restrict);

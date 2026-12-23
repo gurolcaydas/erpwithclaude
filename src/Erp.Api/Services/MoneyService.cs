@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Erp.Api;
 
+public record Unbilled(int PurchaseOrderId, string Number, int SupplierId, string Supplier, int PaymentDays, string Currency, decimal Net);
+
 /// <summary>An invoice or bill with what is still open on it. DaysLate counts from the due date while something is open.</summary>
 public record MoneyDocument(string Kind, int Id, string Number, int? CustomerId, int? SupplierId, DateOnly Date, DateOnly DueDate, string Currency, decimal Net, decimal Vat, decimal Total, decimal Open, int DaysLate,
     string Order, int? PurchaseOrderId, string Note);
@@ -56,6 +58,16 @@ public class MoneyService(ErpDb db, PlanningService planning)
             }
         }
         return new(documents, lines.OrderBy(l => l.Date).ToList(), payments, live.Where(Settles).ToDictionary(p => p.Id, p => p.Amount - p.Uses.Sum(u => u.Taken)));
+    }
+
+    /// <summary>Goods that arrived and were not sent back, less what the supplier has billed for them.</summary>
+    public async Task<List<Unbilled>> ToBill(MoneyBook book)
+    {
+        var received = await db.PurchaseOrders.AsNoTracking().Include(p => p.Supplier).Include(p => p.Lines).ThenInclude(l => l.Shipments).AsSplitQuery().ToListAsync();
+        var sentBack = await db.Inspections.Where(i => i.PurchaseOrderLineId != null && i.Action == RejectAction.ReturnToSupplier).GroupBy(i => i.PurchaseOrderLineId!.Value).Select(x => new { x.Key, Quantity = x.Sum(i => i.Rejected) }).ToDictionaryAsync(x => x.Key, x => x.Quantity);
+        var billed = book.Documents.Where(d => d.PurchaseOrderId is not null).GroupBy(d => (d.PurchaseOrderId!.Value, d.Currency)).ToDictionary(x => x.Key, x => x.Sum(d => d.Net));
+        return received.SelectMany(p => p.Lines.GroupBy(l => l.Currency).Select(x => new Unbilled(p.Id, p.Number, p.SupplierId, p.Supplier!.Name, p.Supplier.PaymentDays, x.Key,
+            Math.Round(x.Sum(l => (l.Shipments.Sum(s => s.ReceivedQuantity) - sentBack.GetValueOrDefault(l.Id)) * l.UnitPrice), 2) - billed.GetValueOrDefault((p.Id, x.Key))))).Where(x => x.Net > 0).ToList();
     }
 
     /// <summary>Money from a customer or to a supplier lowers a debt. The other way round it is a refund.</summary>

@@ -14,6 +14,7 @@ builder.Services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>
 builder.Services.AddScoped<PlanningService>();
 builder.Services.AddScoped<DocumentBuilder>();
 builder.Services.AddScoped<MoneyService>();
+builder.Services.AddScoped<LedgerService>();
 builder.Services.AddScoped<StockService>();
 builder.Services.AddScoped<EDocumentService>();
 builder.Services.AddEDocumentGateway(builder.Configuration);
@@ -70,6 +71,7 @@ api.MapScan();
 api.MapReports();
 api.MapMaintenance();
 api.MapCrm();
+api.MapAccounting();
 api.MapRecords();
 api.MapLogs();
 api.MapSupply();

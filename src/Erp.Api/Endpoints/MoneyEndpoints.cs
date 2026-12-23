@@ -48,9 +48,6 @@ public static class MoneyEndpoints
                 return new { Open = Sum(own), Overdue = Sum(own.Where(d => d.DaysLate > 0)), Next7Days = Sum(own.Where(d => d.DaysLate == 0 && d.DueDate < today.AddDays(7))) };
             }
             var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
-            var received = await db.PurchaseOrders.AsNoTracking().Include(p => p.Supplier).Include(p => p.Lines).ThenInclude(l => l.Shipments).AsSplitQuery().ToListAsync();
-            var sentBack = await db.Inspections.Where(i => i.PurchaseOrderLineId != null && i.Action == RejectAction.ReturnToSupplier).GroupBy(i => i.PurchaseOrderLineId!.Value).Select(x => new { x.Key, Quantity = x.Sum(i => i.Rejected) }).ToDictionaryAsync(x => x.Key, x => x.Quantity);
-            var billed = book.Documents.Where(d => d.PurchaseOrderId is not null).GroupBy(d => (d.PurchaseOrderId!.Value, d.Currency)).ToDictionary(x => x.Key, x => x.Sum(d => d.Net));
             return new
             {
                 Customers = Side(true), Suppliers = Side(false), Accounts = accounts, book.Documents,
@@ -68,12 +65,7 @@ public static class MoneyEndpoints
                     return new { WeekStart = from, In = Sum(due.Where(d => d.CustomerId is not null)), Out = Sum(due.Where(d => d.SupplierId is not null)) };
                 }),
                 Rates = rates, MissingRates = open.Select(d => d.Currency).Distinct().Where(c => !rates.ContainsKey(c)),
-                // Goods that arrived and were not sent back, less what the supplier has billed for them.
-                ToBill = received.SelectMany(p => p.Lines.GroupBy(l => l.Currency).Select(x => new
-                {
-                    PurchaseOrderId = p.Id, p.Number, p.SupplierId, Supplier = p.Supplier!.Name, p.Supplier.PaymentDays, Currency = x.Key,
-                    Net = Math.Round(x.Sum(l => (l.Shipments.Sum(s => s.ReceivedQuantity) - sentBack.GetValueOrDefault(l.Id)) * l.UnitPrice), 2) - billed.GetValueOrDefault((p.Id, x.Key)),
-                })).Where(x => x.Net > 0),
+                ToBill = await money.ToBill(book),
             };
         });
 

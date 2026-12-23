@@ -679,6 +679,74 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
     }
 
     [Fact]
+    public async Task The_ledger_follows_the_documents_and_agrees_with_the_money_screen()
+    {
+        var finance = await server.SignIn("finance");
+        var accounts = (await Get(finance, "/accounting")).GetProperty("accounts").EnumerateArray().ToDictionary(a => Id(a), a => a.GetProperty("code").GetString()!);
+        int Account(string code) => accounts.Single(a => a.Value == code).Key;
+        async Task PostAll() => await Post(finance, "/accounting/post", new { sources = Array.Empty<string>() });
+        async Task<List<JsonElement>> Waiting() => (await Get(finance, "/accounting")).GetProperty("proposals").EnumerateArray().ToList();
+
+        // Both sides of the ledger are equal, and each customer and supplier has the same balance as on the money screen.
+        async Task Agrees()
+        {
+            var entries = (await Get(finance, "/accounting/entries?from=2026-01-01&to=2027-12-31")).EnumerateArray().ToList();
+            Assert.All(entries, e => Assert.Equal(0, e.GetProperty("lines").EnumerateArray().Sum(l => l.GetProperty("amount").GetDecimal())));
+            static int? Party(JsonElement e, string field) => e.GetProperty(field).ValueKind == JsonValueKind.Null ? null : e.GetProperty(field).GetInt32();
+            var ledger = entries.SelectMany(e => e.GetProperty("lines").EnumerateArray()).Where(l => accounts[l.GetProperty("accountId").GetInt32()] is "120" or "320" or "340" or "159")
+                .GroupBy(l => (Party(l, "customerId"), Party(l, "supplierId"), Currency: l.GetProperty("currency").GetString()!))
+                .Select(g => (g.Key, Amount: g.Sum(l => l.GetProperty(g.Key.Currency == "TRY" ? "amount" : "currencyAmount").GetDecimal()) * (g.Key.Item1 is null ? -1 : 1))).Where(x => x.Amount != 0).ToDictionary(x => x.Key, x => x.Amount);
+            var money = (await Get(finance, "/money")).GetProperty("accounts").EnumerateArray().Where(a => a.GetProperty("balance").GetDecimal() != 0)
+                .ToDictionary(a => (Party(a, "customerId"), Party(a, "supplierId"), a.GetProperty("currency").GetString()!), a => a.GetProperty("balance").GetDecimal());
+            Assert.Equal(money.OrderBy(x => x.Key.ToString()), ledger.OrderBy(x => x.Key.ToString()));
+        }
+
+        // A bill without a purchase order waits until somebody says what it was for.
+        var supplier = (await Get(finance, "/meta")).GetProperty("suppliers")[0].GetProperty("id").GetInt32();
+        object Bill(string number, string currency, decimal net, decimal vat) => new { number, customerId = (int?)null, supplierId = supplier, purchaseOrderId = (int?)null, date = ErpServer.Today, dueDate = ErpServer.Today, currency, net, vat, note = "" };
+        var bill = Id(await Post(finance, "/money/bills", Bill("KIRA-1", "TRY", 1000, 200)));
+        foreach (var waiting in (await Waiting()).Where(p => p.GetProperty("problem").GetString() == "account_missing"))
+            (await finance.PutAsJsonAsync($"/api/accounting/bills/{waiting.GetProperty("billId").GetInt32()}/account", new { accountId = Account("770") })).EnsureSuccessStatusCode();
+        // A euro bill that is paid in lira.
+        var euro = Id(await Post(finance, "/money/bills", Bill("EUR-1", "EUR", 100, 0)));
+        (await finance.PutAsJsonAsync($"/api/accounting/bills/{euro}/account", new { accountId = Account("150") })).EnsureSuccessStatusCode();
+        await Post(finance, "/money/payments", new { incoming = false, customerId = (int?)null, supplierId = supplier, date = ErpServer.Today, amount = 5300, currency = "TRY", method = "Transfer", reference = "", note = "", uses = new[] { new { kind = "Bill", id = euro, amount = 100, taken = 5300 } } });
+        await PostAll();
+        Assert.Empty(await Waiting());
+        await Agrees();
+
+        // A cancelled document is reversed, never deleted.
+        await Post(finance, $"/money/bills/{bill}/cancel", new { });
+        var correction = Assert.Single(await Waiting());
+        Assert.Empty(correction.GetProperty("lines").EnumerateArray());
+        await PostAll();
+        await Agrees();
+
+        // December is over, so it can be closed. After that nothing gets into it, until it is opened again.
+        object Entry(string date, decimal credit, string other = "100") => new { date, text = "Test", lines = new[] { new { accountId = Account("770"), debit = 50m, credit = 0m, currency = "TRY", currencyAmount = 0 }, new { accountId = Account(other), debit = 0m, credit, currency = "TRY", currencyAmount = 0 } } };
+        Assert.Equal("entry_balance", await Problem(await finance.PostAsJsonAsync("/api/accounting/entries", Entry("2026-12-15", 40))));
+        Assert.Equal("entry_party", await Problem(await finance.PostAsJsonAsync("/api/accounting/entries", Entry("2026-12-15", 50, "320"))));
+        await Post(finance, "/accounting/entries", Entry("2026-12-15", 50));
+        var preview = await Get(finance, "/accounting/close");
+        Assert.Equal(("2026-12-01", JsonValueKind.Null), (preview.GetProperty("month").GetString(), preview.GetProperty("blocked").ValueKind));
+        await Post(finance, "/accounting/close", new { });
+        await Agrees();
+        Assert.Equal("month_open", await Problem(await finance.PostAsJsonAsync("/api/accounting/close", new { })));
+        Assert.Equal("entry_date", await Problem(await finance.PostAsJsonAsync("/api/accounting/entries", Entry("2026-12-15", 50))));
+        var december = (await Get(finance, "/accounting/balances?from=2026-12-01&to=2026-12-31")).EnumerateArray().ToDictionary(b => accounts[b.GetProperty("accountId").GetInt32()], b => b.GetProperty("opening").GetDecimal() + b.GetProperty("debit").GetDecimal() - b.GetProperty("credit").GetDecimal());
+        Assert.Equal(0, december.Values.Sum());
+        Assert.Equal((0, 0), (december["191"], december["391"]));
+        await Post(finance, "/accounting/reopen", new { });
+        await Post(finance, "/accounting/entries", Entry("2026-12-16", 50));
+        await Post(finance, "/accounting/close", new { });
+        await Agrees();
+
+        var csv = await finance.GetStringAsync("/api/accounting/journal.csv?from=2026-12-01&to=2026-12-31&lang=tr");
+        Assert.Contains("\"770\";\"Genel Yönetim Giderleri\";;50,00;0,00;\"TRY\";", csv);
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("sales")).GetAsync("/api/accounting")).StatusCode);
+    }
+
+    [Fact]
     public async Task Every_change_and_sign_in_is_logged_and_nobody_can_edit_the_log()
     {
         var planning = await server.SignIn("planning");

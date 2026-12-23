@@ -470,6 +470,8 @@ public class Bill
     public decimal Vat { get; set; }
     public decimal Total { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>Where the cost belongs in the ledger. Empty until finance chooses, except for a purchase order.</summary>
+    public int? AccountId { get; set; }
     public DateOnly? CancelledOn { get; set; }
     public required string CreatedBy { get; set; }
     public uint Version { get; set; }
@@ -791,6 +793,51 @@ public class Ticket
 
 public class TicketComment { public int Id { get; set; } public int TicketId { get; set; } public required string Text { get; set; } public required string CreatedBy { get; set; } public DateTime At { get; set; } }
 
+/// <summary>An account of the uniform chart, or our own sub-account such as 102.01.</summary>
+public class LedgerAccount
+{
+    public int Id { get; set; }
+    public required string Code { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    public bool Active { get; set; } = true;
+}
+
+public enum EntryKind { Opening, Invoice, Bill, Payment, Conversion, Manual, Reversal, Materials, ProductionCost, FinishedGoods, CostOfSales, Expenses, CurrencyDifference, Vat, Advances, AdvancesBack }
+
+/// <summary>An entry in the journal. The database refuses updates and deletes, and an entry that does not balance; a mistake is reversed.</summary>
+public class JournalEntry
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    public DateOnly Date { get; set; }
+    /// <summary>Differs from the date when the document belongs to a month that was already closed.</summary>
+    public DateOnly DocumentDate { get; set; }
+    public EntryKind Kind { get; set; }
+    /// <summary>What it was made from, such as Invoice/12. Empty for an entry typed by hand.</summary>
+    public string Source { get; set; } = "";
+    public string Text { get; set; } = "";
+    public int? ReversesId { get; set; }
+    public required string CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public List<JournalLine> Lines { get; set; } = [];
+}
+
+public class JournalLine
+{
+    public int Id { get; set; }
+    public int EntryId { get; set; }
+    public JournalEntry? Entry { get; set; }
+    public int AccountId { get; set; }
+    public LedgerAccount? Account { get; set; }
+    /// <summary>In TRY. Debit is positive, credit negative.</summary>
+    public decimal Amount { get; set; }
+    public string Currency { get; set; } = "TRY";
+    public decimal CurrencyAmount { get; set; }
+    public int? CustomerId { get; set; }
+    public int? SupplierId { get; set; }
+}
+
 public class Machine
 {
     public int Id { get; set; }
@@ -875,6 +922,10 @@ public class Settings
     public string InvoiceSeries { get; set; } = "FTR";
     public string ArchiveSeries { get; set; } = "ARS";
     public string DespatchSeries { get; set; } = "IRS";
+    /// <summary>First day of the books, always the first of a month. What happened before is in the opening entry.</summary>
+    public DateOnly? BooksStart { get; set; }
+    /// <summary>Nothing can be entered up to this day.</summary>
+    public DateOnly? BooksClosedUntil { get; set; }
 
     public string Address => string.Join(", ", new[] { Street, $"{PostalCode} {District}".Trim(), City, "Türkiye" }.Where(x => x != ""));
 }

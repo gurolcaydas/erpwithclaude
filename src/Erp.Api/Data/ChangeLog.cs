@@ -28,7 +28,7 @@ public partial class ErpDb
     {
         ChangeTracker.DetectChanges();
         var pending = !LogChanges ? [] : ChangeTracker.Entries()
-            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && e.Entity is not (ChangeEntry or SignInEntry or DocumentCounter))
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && e.Entity is not (ChangeEntry or SignInEntry or DocumentCounter or JournalLine))
             .Select(e => (Entry: e, e.State, Old: e.State == EntityState.Added ? null : e.OriginalValues.Clone())).ToList();
         if (pending.Count == 0) return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancel);
 

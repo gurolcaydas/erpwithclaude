@@ -157,7 +157,7 @@ public static class DemoData
             // Bikes have serial numbers. Hubs and drivetrains come in batches and are checked before use.
             var lot = item == hubF || item == hubR || item == drive ? new Lot { ItemId = item.Id, Number = $"L{await db.NextNumber("lot_no")}", SupplierNumber = $"SH26-{item.Id:000}", Source = "Açılış", CreatedOn = today } : null;
             if (lot is not null) { db.Add(lot); await db.SaveChangesAsync(); }
-            db.Add(new StockMovement { ItemId = item.Id, Quantity = quantity, LotId = lot?.Id, Reason = "opening", CreatedBy = by, At = planning.Now });
+            db.Add(new StockMovement { ItemId = item.Id, Quantity = quantity, LotId = lot?.Id, Reason = "opening", CreatedBy = by, At = planning.Now.AddMonths(-7) });
         }
         foreach (var item in new[] { hubF, hubR, drive }) (item.Tracking, item.Inspect) = (Tracking.Lot, true);
         foreach (var item in new[] { city, cargo }) item.Tracking = Tracking.Serial;
@@ -260,6 +260,7 @@ public static class DemoData
         await Machines();
         await History();
         await Relations();
+        await Books();
 
         // One price that runs out soon, to show the warning.
         (await db.SupplierParts.Include(p => p.Prices).SingleAsync(p => p.SupplierItemCode == "FRN-V")).Prices[0].ValidTo = today.AddDays(22);
@@ -267,6 +268,31 @@ public static class DemoData
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         db.LogChanges = true;
+
+        // Two months of books: the first is closed, the second waits for its closing.
+        async Task Books()
+        {
+            var first = new DateOnly(today.Year, today.Month, 1).AddMonths(-2);
+            var ledger = new LedgerService(db, planning, new MoneyService(db, planning));
+            (await db.Settings.SingleAsync()).BooksStart = first;
+            async Task Typed(DateOnly on, string text, params (string Account, decimal Amount)[] lines)
+            {
+                await ledger.Add(EntryKind.Manual, "", on, on, text, lines.Select(l => new Posting(l.Account, l.Amount)).ToList(), by);
+                await db.SaveChangesAsync();
+            }
+            foreach (var bill in await db.Bills.Where(b => b.SupplierId != null && b.PurchaseOrderId == null).ToListAsync()) bill.AccountId = 150;
+            await db.SaveChangesAsync();
+            await Typed(first, "Açılış: banka, makineler ve kredi", ("102", 2400000), ("253", 3600000), ("257", -900000), ("300", -1200000), ("500", -3900000));
+            foreach (var month in new[] { first, first.AddMonths(1) })
+            {
+                var end = month.AddMonths(1).AddDays(-1);
+                await ledger.Post(null, end, by);
+                await Typed(end, $"{month:yyyy-MM} ücretleri", ("720", 210000), ("730", 80000), ("770", 95000), ("335", -262000), ("360", -48000), ("361", -75000));
+                await Typed(end, $"{month:yyyy-MM} amortismanı", ("730", 30000), ("257", -30000));
+                await Typed(end, $"{month:yyyy-MM} kirası", ("770", 60000), ("191", 12000), ("102", -72000));
+                if (month == first) await ledger.Close(by);
+            }
+        }
 
         async Task Relations()
         {

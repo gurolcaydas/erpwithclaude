@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useState, type FormEvent }
 import { createRoot } from 'react-dom/client'
 import { call } from './api'
 import { AppContext, languages, translator, type Lang, type Text } from './app'
+import { AccountingPage } from './pages/Accounting'
 import { CalendarPage } from './pages/Calendar'
 import { CrmPage } from './pages/Crm'
 import { DocumentsPage } from './pages/Documents'
@@ -29,6 +30,7 @@ const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: s
   { path: 'crm', label: 'nav.crm', page: CrmPage, needs: ['ManageCrm'] },
   { path: 'documents', label: 'nav.documents', page: DocumentsPage, needs: ['DeliverOrders', 'CreateInvoices', 'CreateOrders'] },
   { path: 'money', label: 'nav.money', page: MoneyPage, needs: ['ManageMoney'] },
+  { path: 'accounting', label: 'nav.accounting', page: AccountingPage, needs: ['ManageAccounting'] },
   { path: 'jobs', label: 'nav.jobs', page: JobsPage },
   { path: 'calendar', label: 'nav.calendar', page: CalendarPage },
   { path: 'maintenance', label: 'nav.maintenance', page: MaintenancePage },

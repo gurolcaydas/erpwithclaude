@@ -145,3 +145,13 @@ export interface Ticket {
 }
 export interface CrmCustomer { id: Id; code: string; name: string; city: string; country: string; active: boolean; contact: string | null; lastContact: string | null; openOrders: number }
 export interface CrmState { people: { id: Id; name: string }[]; tickets: Ticket[]; tasks: CrmActivity[]; customers: CrmCustomer[]; year: { closed: number; days: number | null; complaints: number } }
+export interface LedgerAccount { id: Id; code: string; name: string; nameEn: string; active: boolean }
+/** Amount in TRY: debit is positive, credit negative. */
+export interface Posting { account: string; amount: number; currency: string; currencyAmount: number; customerId: Id | null; supplierId: Id | null }
+export interface AccountingState {
+  booksStart: string | null; booksClosedUntil: string | null; accounts: LedgerAccount[]
+  proposals: { source: string; kind: string; date: string; text: string; problem: string | null; billId: Id | null; lines: Posting[]; replaces: string | null }[]
+}
+export interface Closing { month: string; end: string; entries: { kind: string; date: string; lines: Posting[] }[]; missingCosts: string[]; unbilled: string[]; noWages: boolean; blocked: string | null }
+export interface JournalEntry { id: Id; number: string; date: string; documentDate: string; kind: string; text: string; createdBy: string; canReverse: boolean; lines: (Omit<Posting, 'account'> & { accountId: Id })[] }
+export interface Balance { accountId: Id; opening: number; debit: number; credit: number }
