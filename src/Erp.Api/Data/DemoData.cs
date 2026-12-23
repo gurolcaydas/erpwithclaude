@@ -108,10 +108,10 @@ public static class DemoData
             new RoutingStepRow { ItemId = frameP.Id, Sequence = 10, Name = "Toz boya (fason)", NameEn = "Powder coating (subcontractor)", SubcontractPriceTry = 260, SubcontractDays = 4 });
 
         SupplierRoute Road(int days) => new() { Mode = TransportMode.Road, Terms = Incoterm.DAP, TransitDays = days };
-        var shanghai = new Supplier { Code = "S-SHA", Name = "Sample Shanghai Parts", City = "Shanghai", Country = "Çin", Email = "orders@shanghai.example", Routes = [
+        var shanghai = new Supplier { Code = "S-SHA", Name = "Sample Shanghai Parts", City = "Shanghai", Country = "China", Email = "orders@shanghai.example", Routes = [
             new() { Mode = TransportMode.Sea, Terms = Incoterm.FOB, TransitDays = 40, CustomsDays = 5, Currency = "USD", FreightPerKg = 0.6m, ForwardingFee = 350, InsurancePct = 0.5m, CustomsFeeTry = 9000 },
             new() { Mode = TransportMode.Air, Terms = Incoterm.FOB, TransitDays = 5, CustomsDays = 3, Currency = "USD", FreightPerKg = 6.5m, ForwardingFee = 180, InsurancePct = 0.5m, CustomsFeeTry = 9000 }] };
-        var germany = new Supplier { Code = "S-GER", Name = "Muster Fahrradteile", City = "Stuttgart", Country = "Almanya", Email = "verkauf@fahrradteile.example", Routes = [
+        var germany = new Supplier { Code = "S-GER", Name = "Muster Fahrradteile", City = "Stuttgart", Country = "Germany", Email = "verkauf@fahrradteile.example", Routes = [
             new() { Mode = TransportMode.Road, Terms = Incoterm.EXW, TransitDays = 7, CustomsDays = 2, Currency = "EUR", OriginCharges = 120, FreightPerKg = 1.1m, ForwardingFee = 150, InsurancePct = 0.4m, CustomsFeeTry = 6500 }] };
         var istanbul = new Supplier { Code = "S-IST", Name = "Örnek İstanbul Yan Sanayi", City = "İstanbul", Country = "Türkiye", Email = "siparis@istanbul.example", Routes = [Road(2)] };
         var bursa = new Supplier { Code = "S-BUR", Name = "Örnek Bursa Metal", City = "Bursa", Country = "Türkiye", Email = "satis@bursa.example", Routes = [Road(1)] };
@@ -161,8 +161,8 @@ public static class DemoData
         await Order("Örnek Bisiklet Mağazası", "Türkiye", wheelR, 24, 2100, "TRY", 16, 1);
         await Order("Örnek Belediye", "Türkiye", city, 50, 13500, "TRY", 44, 2);
         await Order("Örnek Lojistik", "Türkiye", cargo, 20, 21500, "TRY", 50, 2);
-        await Order("Beispiel Radhaus GmbH", "Almanya", city, 60, 285, "EUR", 72, 8, Incoterm.DAP, 250, 1400, 60);
-        await Order("Sample Bikes Ltd", "Birleşik Krallık", city, 40, 262, "EUR", 93, 3, Incoterm.FOB, 320, 1900, 80, 14, 300);
+        await Order("Beispiel Radhaus GmbH", "Germany", city, 60, 285, "EUR", 72, 8, Incoterm.DAP, 250, 1400, 60);
+        await Order("Sample Bikes Ltd", "United Kingdom", city, 40, 262, "EUR", 93, 3, Incoterm.FOB, 320, 1900, 80, 14, 300);
 
         await db.SaveChangesAsync();
         await tx.CommitAsync();

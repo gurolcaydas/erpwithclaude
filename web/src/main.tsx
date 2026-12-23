@@ -1,0 +1,106 @@
+import { StrictMode, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { createRoot } from 'react-dom/client'
+import { call } from './api'
+import { AppContext, languages, translator, type Lang, type Text } from './app'
+import { CalendarPage } from './pages/Calendar'
+import { ItemsPage } from './pages/Items'
+import { JobsPage } from './pages/Jobs'
+import { OrdersPage } from './pages/Orders'
+import { SupplyPage } from './pages/Supply'
+import { UsersPage } from './pages/Users'
+import { WarehousePage } from './pages/Warehouse'
+import type { Item, Me, Meta } from './types'
+import './style.css'
+
+const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: string[] }[] = [
+  { path: 'orders', label: 'nav.orders', page: OrdersPage },
+  { path: 'jobs', label: 'nav.jobs', page: JobsPage },
+  { path: 'calendar', label: 'nav.calendar', page: CalendarPage },
+  { path: 'supply', label: 'nav.supply', page: SupplyPage },
+  { path: 'warehouse', label: 'nav.warehouse', page: WarehousePage },
+  { path: 'items', label: 'nav.items', page: ItemsPage },
+  { path: 'users', label: 'nav.users', page: UsersPage, needs: ['ManageUsers', 'ViewPay'] },
+]
+
+function useHash() {
+  const [hash, setHash] = useState(location.hash)
+  useEffect(() => {
+    const changed = () => { setHash(location.hash); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', changed)
+    return () => window.removeEventListener('hashchange', changed)
+  }, [])
+  return hash.replace(/^#\//, '').split('/')[0]
+}
+
+function LanguagePicker({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
+  return (
+    <select aria-label={translator(lang).t('language')} value={lang} onChange={e => setLang(e.target.value as Lang)}>
+      {Object.entries(languages).map(([key, l]) => <option key={key} value={key}>{l.label}</option>)}
+    </select>
+  )
+}
+
+function SignIn({ lang, setLang, onDone }: { lang: Lang; setLang: (l: Lang) => void; onDone: (me: Me) => void }) {
+  const { t, error } = translator(lang)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [problem, setProblem] = useState('')
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    try { onDone(await call<Me>('POST', '/login', { email, password })) } catch (x) { setProblem(error(x)) }
+  }
+  return (
+    <main className="signin">
+      <form onSubmit={submit}>
+        <h1>ERP</h1>
+        <label className="field"><span>{t('email')}</span><input type="email" autoComplete="username" required autoFocus value={email} onChange={e => setEmail(e.target.value)} /></label>
+        <label className="field"><span>{t('password')}</span><input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
+        {problem && <p className="problem" role="alert">{problem}</p>}
+        <div className="actions"><LanguagePicker lang={lang} setLang={setLang} /><button className="primary">{t('signIn')}</button></div>
+      </form>
+    </main>
+  )
+}
+
+function Root() {
+  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem('lang') === 'en' ? 'en' : 'tr'))
+  const [me, setMe] = useState<Me | null>()
+  const [meta, setMeta] = useState<Meta>()
+  const [items, setItems] = useState<Map<number, Item>>()
+  const path = useHash()
+  const { t, dynamic } = translator(lang)
+  const setLang = (l: Lang) => { localStorage.setItem('lang', l); setLangState(l) }
+  const reloadItems = useCallback(() => { call<Item[]>('GET', '/items').then(list => setItems(new Map(list.map(i => [i.id, i])))) }, [])
+
+  useEffect(() => { document.documentElement.lang = lang }, [lang])
+  useEffect(() => {
+    call<Me>('GET', '/me').then(setMe, () => setMe(null))
+    const out = () => setMe(null)
+    window.addEventListener('signed-out', out)
+    return () => window.removeEventListener('signed-out', out)
+  }, [])
+  useEffect(() => { if (me) { call<Meta>('GET', '/meta').then(setMeta); reloadItems() } }, [me, reloadItems])
+  const app = useMemo(() => (me && meta && items ? { lang, me, meta, items, reloadItems } : null), [lang, me, meta, items, reloadItems])
+
+  if (me === undefined) return null
+  if (me === null) return <SignIn lang={lang} setLang={setLang} onDone={setMe} />
+  if (!app) return <p className="muted pad">{t('loading')}…</p>
+  const visible = pages.filter(p => !p.needs || p.needs.some(n => me.permissions.includes(n)))
+  const current = visible.find(p => p.path === path) ?? visible[0]
+  return (
+    <AppContext value={app}>
+      <nav className="side">
+        <strong>{app.meta.company}</strong>
+        <ul>{visible.map(p => <li key={p.path}><a href={`#/${p.path}`} aria-current={p === current ? 'page' : undefined}>{t(p.label)}</a></li>)}</ul>
+        <footer>
+          <span>{me.name}<small>{dynamic('role.' + me.role)}</small></span>
+          <LanguagePicker lang={lang} setLang={setLang} />
+          <button className="quiet" onClick={() => call('POST', '/logout').then(() => setMe(null))}>{t('signOut')}</button>
+        </footer>
+      </nav>
+      <main key={me.role}><current.page /></main>
+    </AppContext>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><Root /></StrictMode>)

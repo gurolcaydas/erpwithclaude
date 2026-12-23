@@ -1,0 +1,24 @@
+# For trying the software on one computer. It runs over plain http and must not be put on the internet like this.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: erp
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Copy .env.example to .env first}
+      POSTGRES_DB: erp
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U erp
+      interval: 2s
+      retries: 30
+  erp:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Erp: Host=db;Database=erp;Username=erp;Password=${DB_PASSWORD}
+      Demo__Password: ${DEMO_PASSWORD:?Copy .env.example to .env first}
+    ports: ["127.0.0.1:8080:8080"]
+volumes:
+  data:

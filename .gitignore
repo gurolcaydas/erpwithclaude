@@ -484,3 +484,5 @@ $RECYCLE.BIN/
 node_modules/
 web/dist/
 src/Erp.Api/wwwroot/
+
+.env
