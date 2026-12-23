@@ -13,6 +13,7 @@ public static class DemoData
     public static async Task Seed(ErpDb db, PlanningService planning, IPasswordHasher<AppUser> hasher, string password)
     {
         if (await db.Items.AnyAsync() || await db.Users.AnyAsync()) return;
+        db.LogChanges = false;
         await using var tx = await db.Database.BeginTransactionAsync();
         var today = planning.Today;
         var start = today.AddYears(-1);
@@ -25,32 +26,46 @@ public static class DemoData
             user.PasswordHash = hasher.HashPassword(user, password);
             db.Add(user);
         }
-        db.Add(new Settings { CompanyName = "Demo Bisiklet A.Ş. (örnek veri / sample data)", CompanyAddress = "Örnek Sanayi Bölgesi, Bursa, Türkiye", OverheadPct = 25, OvertimePct = 50 });
+        db.Add(new Settings { CompanyName = "Demo Bisiklet A.Ş. (örnek veri / sample data)", TaxNumber = "1234567890", TaxOffice = "Örnek", Street = "Örnek Sanayi Bölgesi 1. Cadde No:1", District = "Nilüfer", City = "Bursa", PostalCode = "16140", Email = "muhasebe@demo.example", OverheadPct = 25, OvertimePct = 50 });
         db.AddRange(new ExchangeRateRow { Currency = "USD", RateToTry = 45, ValidFrom = start }, new ExchangeRateRow { Currency = "EUR", RateToTry = 52, ValidFrom = start });
         // Fixed-date holidays only. The two religious holidays move every year and have to be entered.
         for (var year = today.Year; year <= today.Year + 1; year++)
-            foreach (var (month, day, name) in new[] { (1, 1, "Yılbaşı"), (4, 23, "Ulusal Egemenlik ve Çocuk Bayramı"), (5, 1, "Emek ve Dayanışma Günü"), (5, 19, "Gençlik ve Spor Bayramı"),
+            foreach (var (month, dayOfMonth, name) in new[] { (1, 1, "Yılbaşı"), (4, 23, "Ulusal Egemenlik ve Çocuk Bayramı"), (5, 1, "Emek ve Dayanışma Günü"), (5, 19, "Gençlik ve Spor Bayramı"),
                          (7, 15, "Demokrasi ve Millî Birlik Günü"), (8, 30, "Zafer Bayramı"), (10, 29, "Cumhuriyet Bayramı") })
-                db.Add(new Holiday { Date = new DateOnly(year, month, day), Name = name });
+                db.Add(new Holiday { Date = new DateOnly(year, month, dayOfMonth), Name = name });
 
         var wheels = new Department { Code = "WHEEL", Name = "Tekerlek Bölümü", NameEn = "Wheel division" };
         var frames = new Department { Code = "FRAME", Name = "Kadro Bölümü", NameEn = "Frame division" };
         var main = new Department { Code = "MAIN", Name = "Ana Üretim", NameEn = "Main production" };
-        db.AddRange(wheels, frames, main);
+        var paint = new Department { Code = "PAINT", Name = "Boyahane", NameEn = "Paint shop" };
+        var packing = new Department { Code = "PACK", Name = "Paketleme", NameEn = "Packaging" };
+        db.AddRange(wheels, frames, main, paint, packing);
+        var day = new Shift { Name = "Gündüz", NameEn = "Day", Start = new(8, 0), End = new(16, 30), BreakMinutes = 30 };
+        var evening = new Shift { Name = "Akşam", NameEn = "Evening", Start = new(16, 30), End = new(0, 30), BreakMinutes = 30, ExtraPayPct = 10 };
+        var night = new Shift { Name = "Gece", NameEn = "Night", Start = new(0, 30), End = new(8, 0), BreakMinutes = 30, ExtraPayPct = 20 };
+        var shortDay = new Shift { Name = "Kısa gün", NameEn = "Short day", Start = new(8, 0), End = new(14, 30), BreakMinutes = 30 };
+        db.AddRange(day, evening, night, shortDay);
         await db.SaveChangesAsync();
 
-        WorkCenterRow Center(string code, string tr, string en, Department d, decimal hours) => new() { Code = code, Name = tr, NameEn = en, DepartmentId = d.Id, HoursPerDay = hours };
-        var building = Center("WC-WHEEL", "Tekerlek örme", "Wheel building", wheels, 14);
-        var welding = Center("WC-WELD", "Kaynak", "Welding", frames, 16);
-        var assembly = Center("WC-ASSY", "Montaj hattı", "Assembly line", main, 24);
-        db.AddRange(building, welding, assembly);
+        WorkCenterRow Center(string code, string tr, string en, Department d, params (string Code, string Tr, string En, Shift[] Shifts)[] lines) => new()
+        {
+            Code = code, Name = tr, NameEn = en, DepartmentId = d.Id,
+            Lines = lines.Select(l => new ProductionLine { Code = l.Code, Name = l.Tr, NameEn = l.En, Shifts = l.Shifts.Select(s => new LineShift { ShiftId = s.Id }).ToList() }).ToList(),
+        };
+        var building = Center("WC-WHEEL", "Tekerlek örme", "Wheel building", wheels, ("WHEEL-1", "Tekerlek hattı 1", "Wheel line 1", [day]), ("WHEEL-2", "Tekerlek hattı 2", "Wheel line 2", [shortDay]));
+        var welding = Center("WC-WELD", "Kaynak", "Welding", frames, ("WELD-1", "Kaynak hattı 1", "Welding line 1", [day]), ("WELD-2", "Kaynak hattı 2", "Welding line 2", [day]));
+        var assembly = Center("WC-ASSY", "Montaj", "Assembly", main, ("ASSY-1", "Montaj hattı 1", "Assembly line 1", [day, evening]), ("ASSY-2", "Montaj hattı 2", "Assembly line 2", [day]));
+        var painting = Center("WC-PAINT", "Boyahane", "Paint shop", paint, ("PAINT-1", "Boya kabini 1", "Paint booth 1", [day]));
+        var wrapping = Center("WC-PACK", "Paketleme", "Packaging", packing, ("PACK-1", "Paketleme hattı 1", "Packing line 1", [day]));
+        db.AddRange(building, welding, assembly, painting, wrapping);
         await db.SaveChangesAsync();
-        db.AddRange(new[] { (building, 420m, 60m), (welding, 480m, 180m), (assembly, 400m, 40m) }
+        db.AddRange(new[] { (building, 420m, 60m), (welding, 480m, 180m), (assembly, 400m, 40m), (painting, 430m, 150m), (wrapping, 380m, 20m) }
             .Select(r => new WorkCenterRateRow { WorkCenterId = r.Item1.Id, LabourPerHourTry = r.Item2, MachinePerHourTry = r.Item3, ValidFrom = start }));
 
         var i = 0;
         foreach (var (name, dep, cost) in new[] { ("Örnek Çalışan 1", wheels, 72000m), ("Örnek Çalışan 2", wheels, 78000m), ("Örnek Çalışan 3", frames, 88000m), ("Örnek Çalışan 4", frames, 84000m),
-                     ("Örnek Çalışan 5", main, 70000m), ("Örnek Çalışan 6", main, 74000m), ("Örnek Çalışan 7", main, 76000m) })
+                     ("Örnek Çalışan 5", main, 70000m), ("Örnek Çalışan 6", main, 74000m), ("Örnek Çalışan 7", main, 76000m),
+                     ("Örnek Çalışan 8", paint, 80000m), ("Örnek Çalışan 9", packing, 68000m) })
         {
             var e = new Employee { Code = $"E-{++i:00}", Name = name, DepartmentId = dep.Id };
             db.Add(e);
@@ -101,11 +116,12 @@ public static class DemoData
         RoutingStepRow Step(ItemRow item, int no, string tr, string en, WorkCenterRow wc, decimal setup, decimal run) =>
             new() { ItemId = item.Id, Sequence = no, Name = tr, NameEn = en, WorkCenterId = wc.Id, SetupHours = setup, RunHoursPerUnit = run };
         db.AddRange(
-            Step(city, 10, "Montaj", "Assembly", assembly, 2, 1.2m), Step(city, 20, "Son kontrol", "Final check", assembly, 0, 0.2m),
-            Step(cargo, 10, "Montaj", "Assembly", assembly, 2, 1.8m), Step(cargo, 20, "Son kontrol", "Final check", assembly, 0, 0.3m),
+            Step(city, 10, "Montaj ve kontrol", "Assembly and check", assembly, 2, 1.4m), Step(city, 20, "Rötuş boya ve etiket", "Paint finish and decals", painting, 1, 0.1m), Step(city, 30, "Paketleme", "Packing", wrapping, 0.5m, 0.15m),
+            Step(cargo, 10, "Montaj ve kontrol", "Assembly and check", assembly, 2, 2.1m), Step(cargo, 20, "Rötuş boya ve etiket", "Paint finish and decals", painting, 1, 0.15m), Step(cargo, 30, "Paketleme", "Packing", wrapping, 0.5m, 0.3m),
             Step(wheelF, 10, "Örme ve merkezleme", "Build and true", building, 1, 0.5m), Step(wheelR, 10, "Örme ve merkezleme", "Build and true", building, 1, 0.6m),
             Step(frameW, 10, "Kesim ve kaynak", "Cut and weld", welding, 3, 0.7m),
-            new RoutingStepRow { ItemId = frameP.Id, Sequence = 10, Name = "Toz boya (fason)", NameEn = "Powder coating (subcontractor)", SubcontractPriceTry = 260, SubcontractDays = 4 });
+            new RoutingStepRow { ItemId = frameP.Id, Sequence = 10, Name = "Kumlama (fason)", NameEn = "Sandblasting (subcontractor)", SubcontractPriceTry = 110, SubcontractDays = 2 },
+            Step(frameP, 20, "Toz boya", "Powder coating", painting, 1, 0.25m));
 
         SupplierRoute Road(int days) => new() { Mode = TransportMode.Road, Terms = Incoterm.DAP, TransitDays = days };
         var shanghai = new Supplier { Code = "S-SHA", Name = "Sample Shanghai Parts", City = "Shanghai", Country = "China", Email = "orders@shanghai.example", Routes = [
@@ -151,20 +167,54 @@ public static class DemoData
         await Ordered(shanghai, -29, 26, (hubR, "SH-RH36", 100, 9.5m));
         await Ordered(shanghai, -27, 28, (drive, "SH-DT7", 100, 31m));
 
-        async Task Order(string customer, string country, ItemRow item, decimal quantity, decimal price, string currency, int due, int days, Incoterm terms = Incoterm.EXW,
-            decimal origin = 0, decimal freight = 0, decimal insurance = 0, decimal duty = 0, decimal fees = 0) => db.Add(new CustomerOrder
+        Customer Buyer(string name, string tax, string street, string district, string town, string post, string country, string code, bool eInvoice = false) => new()
         {
-            Number = $"SO-{await db.NextNumber("order_no")}", Customer = customer, Country = country, ItemId = item.Id, Quantity = quantity, UnitPrice = price, Currency = currency,
-            RequestedDate = today.AddDays(due), PromisedDate = today.AddDays(due), DeliveryDays = days, PenaltyPctPerDay = 0.3m, PenaltyCapPct = 10,
-            Terms = terms, OriginCharges = origin, Freight = freight, Insurance = insurance, ImportDutyPct = duty, ImportFees = fees,
-        });
-        await Order("Örnek Bisiklet Mağazası", "Türkiye", wheelR, 24, 2100, "TRY", 16, 1);
-        await Order("Örnek Belediye", "Türkiye", city, 50, 13500, "TRY", 44, 2);
-        await Order("Örnek Lojistik", "Türkiye", cargo, 20, 21500, "TRY", 50, 2);
-        await Order("Beispiel Radhaus GmbH", "Germany", city, 60, 285, "EUR", 72, 8, Incoterm.DAP, 250, 1400, 60);
-        await Order("Sample Bikes Ltd", "United Kingdom", city, 40, 262, "EUR", 93, 3, Incoterm.FOB, 320, 1900, 80, 14, 300);
+            Code = $"C-{db.Customers.Local.Count + 1:000}", Name = name, TaxNumber = tax, TaxOffice = code == "TR" ? "Örnek" : "", Street = street, District = district, City = town, PostalCode = post, Country = country, CountryCode = code,
+            Email = $"info{db.Customers.Local.Count + 1}@musteri.example", EInvoiceUser = eInvoice, EInvoiceAlias = eInvoice ? "urn:mail:defaultpk@musteri.example" : "",
+        };
+        Customer Add(Customer c) { db.Add(c); return c; }
+        var shop = Add(Buyer("Örnek Bisiklet Mağazası", "0000000027", "Deneme Sokak No:3", "Kadıköy", "İstanbul", "34710", "Türkiye", "TR"));
+        var council = Add(Buyer("Örnek Belediye", "0000000035", "Meydan No:1", "Seyhan", "Adana", "01010", "Türkiye", "TR", true));
+        var logistics = Add(Buyer("Örnek Lojistik", "0000000042", "Liman Yolu No:8", "Gebze", "Kocaeli", "41400", "Türkiye", "TR", true));
+        var german = Add(Buyer("Beispiel Radhaus GmbH", "", "Musterstrasse 1", "Mitte", "Stuttgart", "70173", "Germany", "DE"));
+        var british = Add(Buyer("Sample Bikes Ltd", "", "1 Sample Street", "Camden", "London", "NW1 1AA", "United Kingdom", "GB"));
+        await db.SaveChangesAsync();
+        foreach (var item in new[] { city, cargo }) item.CustomsCode = "871200300000"; // sample: the real code comes from the customs broker
+
+        async Task<CustomerOrder> Order(Customer customer, ItemRow item, decimal quantity, decimal price, string currency, int due, int days, Incoterm terms = Incoterm.EXW,
+            decimal origin = 0, decimal freight = 0, decimal insurance = 0, decimal duty = 0, decimal fees = 0)
+        {
+            var order = new CustomerOrder
+            {
+                Number = $"SO-{await db.NextNumber("order_no")}", CustomerId = customer.Id, OrderDate = today, ItemId = item.Id, Quantity = quantity, UnitPrice = price, Currency = currency,
+                RequestedDate = today.AddDays(due), PromisedDate = today.AddDays(due), DeliveryDays = days, PenaltyPctPerDay = 0.3m, PenaltyCapPct = 10,
+                Terms = terms, OriginCharges = origin, Freight = freight, Insurance = insurance, ImportDutyPct = duty, ImportFees = fees,
+            };
+            db.Add(order);
+            await db.SaveChangesAsync();
+            return order;
+        }
+        await Order(shop, wheelR, 24, 2100, "TRY", 16, 1);
+        var second = await Order(council, city, 50, 13500, "TRY", 53, 2);
+        var third = await Order(logistics, cargo, 20, 21500, "TRY", 60, 2);
+        var fourth = await Order(german, city, 60, 285, "EUR", 92, 8, Incoterm.DAP, 250, 1400, 60);
+        await Order(british, city, 40, 262, "EUR", 113, 3, Incoterm.FOB, 320, 1900, 80, 14, 300);
+        foreach (var line in await db.Set<PurchaseOrderLine>().Include(l => l.Orders).ToListAsync())
+        {
+            line.BoughtFor = $"{second.Number}, {third.Number}, {fourth.Number}";
+            line.Orders = [new() { OrderId = second.Id, Quantity = 50 }, new() { OrderId = third.Id, Quantity = 20 }, new() { OrderId = fourth.Id, Quantity = 30 }];
+        }
+        var quote = new Quote
+        {
+            Number = $"QT-{await db.NextNumber("quote_no")}", CustomerId = shop.Id, Status = QuoteStatus.Sent, Date = today, ValidUntil = today.AddDays(30), Currency = "TRY", DeliveryDate = today.AddDays(120), DeliveryDays = 1,
+            CreatedBy = by, Lines = [new() { ItemId = city.Id, Quantity = 15, UnitPrice = 14200 }, new() { ItemId = wheelF.Id, Quantity = 10, UnitPrice = 1950 }],
+        };
+        db.Add(quote);
+        // One price that runs out soon, to show the warning.
+        (await db.SupplierParts.Include(p => p.Prices).SingleAsync(p => p.SupplierItemCode == "FRN-V")).Prices[0].ValidTo = today.AddDays(22);
 
         await db.SaveChangesAsync();
         await tx.CommitAsync();
+        db.LogChanges = true;
     }
 }

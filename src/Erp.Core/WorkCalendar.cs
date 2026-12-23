@@ -1,10 +1,13 @@
 namespace Erp.Core;
 
 /// <summary>Monday to Friday plus the Saturdays chosen to be worked, minus holidays.</summary>
-public sealed class WorkCalendar(IReadOnlySet<DateOnly> holidays, IReadOnlySet<DateOnly> workingSaturdays)
+/// <param name="exceptions">Hours on single days that differ for one production line. Zero means closed.</param>
+public sealed class WorkCalendar(IReadOnlySet<DateOnly> holidays, IReadOnlySet<DateOnly> workingSaturdays, IReadOnlyDictionary<DateOnly, decimal>? exceptions = null)
 {
-    public bool IsWorkingDay(DateOnly d) =>
+    public bool IsWorkingDay(DateOnly d) => exceptions is not null && exceptions.TryGetValue(d, out var hours) ? hours > 0 :
         !holidays.Contains(d) && (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) || workingSaturdays.Contains(d));
+
+    public decimal Hours(DateOnly d, decimal normal) => exceptions is not null && exceptions.TryGetValue(d, out var hours) ? hours : IsWorkingDay(d) ? normal : 0;
 
     public DateOnly NextWorkingDay(DateOnly d)
     {

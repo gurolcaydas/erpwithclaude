@@ -1,0 +1,95 @@
+using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Unicode;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
+
+namespace Erp.Api.Data;
+
+public record FieldChange(string Field, string? Old, string? New);
+
+/// <summary>
+/// Records every added, changed and deleted row together with the change itself, so neither can be saved without the other.
+/// Bulk statements such as ExecuteUpdate go around this; do not use them for records people edit.
+/// </summary>
+public partial class ErpDb
+{
+    private const string Hidden = "•••";
+    private static readonly HashSet<string> Secret = ["PasswordHash", "Content", "Xml"];
+    private static readonly HashSet<string> Technical = ["Id", "Version"];
+    private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
+
+    /// <summary>Off only while the sample data is loaded.</summary>
+    public bool LogChanges { get; set; } = true;
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancel = default)
+    {
+        ChangeTracker.DetectChanges();
+        var pending = !LogChanges ? [] : ChangeTracker.Entries()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && e.Entity is not (ChangeEntry or SignInEntry or DocumentCounter))
+            .Select(e => (Entry: e, e.State, Old: e.State == EntityState.Added ? null : e.OriginalValues.Clone())).ToList();
+        if (pending.Count == 0) return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancel);
+
+        // New rows only have their id after the first save.
+        await using var tx = Database.CurrentTransaction is null ? await Database.BeginTransactionAsync(cancel) : null;
+        var count = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancel);
+        var by = http?.HttpContext?.User is { Identity.IsAuthenticated: true } user ? user.DisplayName() : "System";
+        foreach (var (entry, state, old) in pending)
+        {
+            var fields = new List<FieldChange>();
+            foreach (var p in entry.Metadata.GetProperties().Where(p => !Technical.Contains(p.Name) && !p.IsShadowProperty()))
+            {
+                var before = old?[p];
+                var after = state == EntityState.Deleted ? null : entry.CurrentValues[p];
+                if (state == EntityState.Modified ? Equals(before, after) : IsEmpty(before) && IsEmpty(after)) continue;
+                if (Secret.Contains(p.Name)) fields.Add(new(p.Name, before is null ? null : Hidden, after is null ? null : Hidden));
+                else fields.Add(new(p.Name, await Text(p, before, cancel), await Text(p, after, cancel)));
+            }
+            if (state == EntityState.Modified && fields.Count == 0) continue;
+            Changes.Add(new ChangeEntry
+            {
+                At = DateTime.UtcNow, By = by, Entity = entry.Metadata.ClrType.Name, Fields = JsonSerializer.Serialize(fields, Json),
+                EntityId = string.Join('/', entry.Metadata.FindPrimaryKey()!.Properties.Select(k => Plain(entry.CurrentValues[k]))),
+                Label = await Label(entry, cancel), Action = state switch { EntityState.Added => ChangeAction.Added, EntityState.Deleted => ChangeAction.Deleted, _ => ChangeAction.Changed },
+            });
+        }
+        await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancel);
+        if (tx is not null) await tx.CommitAsync(cancel);
+        return count;
+    }
+
+    private static bool IsEmpty(object? v) => v is null or "" or 0 or 0m or false;
+
+    /// <summary>A reference to another record is written as that record's code or name, because a bare id tells nobody anything.</summary>
+    private async Task<string?> Text(IProperty p, object? value, CancellationToken cancel)
+    {
+        if (value is null) return null;
+        if (p.GetContainingForeignKeys().FirstOrDefault() is { } fk && await FindAsync(fk.PrincipalEntityType.ClrType, [value], cancel) is { } target) return Name(Entry(target)) ?? Plain(value);
+        return Plain(value);
+    }
+
+    private async Task<string> Label(EntityEntry e, CancellationToken cancel)
+    {
+        if (Name(e) is { } own) return own;
+        // Lines, prices and wages have no name of their own, so use the record they belong to.
+        foreach (var fk in e.Metadata.GetForeignKeys())
+            if (e.CurrentValues[fk.Properties[0]] is { } id && await FindAsync(fk.PrincipalEntityType.ClrType, [id], cancel) is { } parent && Name(Entry(parent)) is { } name) return name;
+        return "";
+    }
+
+    private static string? Name(EntityEntry e) => new[] { "Number", "Code", "Reference", "Email", "Name", "CompanyName", "Currency", "Date" }
+        .Select(n => e.Metadata.FindProperty(n)).Where(p => p is not null && !(e.Entity is StockMovement or TimeEntry or SupplierPrice or Data.EmployeePay))
+        .Select(p => Plain(e.CurrentValues[p!])).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+
+    private static string? Plain(object? v) => v switch
+    {
+        null => null,
+        decimal d => d.ToString("0.######", CultureInfo.InvariantCulture),
+        DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        DateTime d => d.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        _ => v.ToString(),
+    };
+}

@@ -8,7 +8,8 @@ namespace Erp.Api.Endpoints;
 
 public record LoginRequest(string Email, string Password);
 public record NewUser(string Email, string Name, Role Role, string Password);
-public record UserChange(Role Role, bool Active);
+/// <param name="NewPassword">Empty keeps the old one.</param>
+public record UserChange(string Name, Role Role, bool Active, string? NewPassword);
 
 public static class AuthEndpoints
 {
@@ -22,13 +23,19 @@ public static class AuthEndpoints
             var email = r.Email.Trim().ToLowerInvariant();
             var user = await db.Users.SingleOrDefaultAsync(u => u.Email == email && u.Active);
             var ok = hasher.VerifyHashedPassword(user!, user?.PasswordHash ?? UnknownUserHash, r.Password) != PasswordVerificationResult.Failed;
+            await Log(db, http, email, user is null || !ok ? "refused" : "signed_in");
             if (user is null || !ok) return Results.Problem("bad_login", statusCode: 401);
             var identity = new ClaimsIdentity([new(ClaimTypes.NameIdentifier, user.Id.ToString()), new(ClaimTypes.Name, user.Name), new(ClaimTypes.Role, user.Role.ToString())], "cookie");
             await http.SignInAsync(new ClaimsPrincipal(identity));
             return Results.Ok(Me(new ClaimsPrincipal(identity)));
         }).AllowAnonymous().RequireRateLimiting("login");
 
-        app.MapPost("/logout", (HttpContext http) => http.SignOutAsync());
+        app.MapPost("/logout", async (HttpContext http, ErpDb db, ClaimsPrincipal user) =>
+        {
+            var id = int.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            await Log(db, http, await db.Users.Where(u => u.Id == id).Select(u => u.Email).SingleAsync(), "signed_out");
+            await http.SignOutAsync();
+        });
         app.MapGet("/me", (ClaimsPrincipal user) => Me(user));
 
         var users = app.MapGroup("/users").Requires(Permission.ManageUsers);
@@ -49,13 +56,25 @@ public static class AuthEndpoints
             db.Add(user);
             await db.SaveChangesAsync();
         });
-        users.MapPut("/{id:int}", async (int id, UserChange r, ErpDb db, ClaimsPrincipal me) =>
+        users.MapPut("/{id:int}", async (int id, UserChange r, ErpDb db, ClaimsPrincipal me, IPasswordHasher<AppUser> hasher) =>
         {
             if (me.FindFirstValue(ClaimTypes.NameIdentifier) == id.ToString()) throw new RuleException("own_account");
             var user = await db.Users.FindAsync(id) ?? throw new NotFoundException();
-            (user.Role, user.Active) = (r.Role, r.Active);
+            if (string.IsNullOrWhiteSpace(r.Name)) throw new RuleException("user_invalid");
+            if (!string.IsNullOrEmpty(r.NewPassword))
+            {
+                if (r.NewPassword.Length < 10) throw new RuleException("password_short");
+                user.PasswordHash = hasher.HashPassword(user, r.NewPassword);
+            }
+            (user.Name, user.Role, user.Active) = (r.Name.Trim(), r.Role, r.Active);
             await db.SaveChangesAsync();
         });
+    }
+
+    private static async Task Log(ErpDb db, HttpContext http, string email, string what)
+    {
+        db.Add(new SignInEntry { At = DateTime.UtcNow, Email = email.Length > 200 ? email[..200] : email, Event = what, Ip = http.Connection.RemoteIpAddress?.ToString() ?? "" });
+        await db.SaveChangesAsync();
     }
 
     private static object Me(ClaimsPrincipal user) => new

@@ -32,6 +32,11 @@ public class ItemRow
     public int InboundDays { get; set; }
     public decimal JobLotSize { get; set; }
     public decimal SafetyStock { get; set; }
+    /// <summary>KDV when we sell it.</summary>
+    public decimal VatPct { get; set; } = 20;
+    /// <summary>12-digit customs code (GTİP). Needed on export invoices.</summary>
+    public string CustomsCode { get; set; } = "";
+    public bool Active { get; set; } = true;
     public ItemPicture? Picture { get; set; }
 }
 
@@ -56,8 +61,47 @@ public class WorkCenterRow
     public required string Name { get; set; }
     public required string NameEn { get; set; }
     public int DepartmentId { get; set; }
-    public decimal HoursPerDay { get; set; }
+    public List<ProductionLine> Lines { get; set; } = [];
 }
+
+/// <summary>One line or station group of a work centre. Add as many as the factory has.</summary>
+public class ProductionLine
+{
+    public int Id { get; set; }
+    public required string Code { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    public int WorkCenterId { get; set; }
+    /// <summary>Teams or stations working side by side. Two double the hours of every shift.</summary>
+    public decimal Stations { get; set; } = 1;
+    public bool Active { get; set; } = true;
+    public List<LineShift> Shifts { get; set; } = [];
+    public List<LineDay> Days { get; set; } = [];
+
+    public decimal HoursPerDay => Stations * Shifts.Sum(s => s.Shift!.Hours);
+}
+
+public class LineShift { public int LineId { get; set; } public int ShiftId { get; set; } public Shift? Shift { get; set; } }
+
+/// <summary>A working shift, such as 08:00 to 16:30 with a 30-minute break.</summary>
+public class Shift
+{
+    public int Id { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    public TimeOnly Start { get; set; }
+    /// <summary>Earlier than the start when the shift ends the next day.</summary>
+    public TimeOnly End { get; set; }
+    public int BreakMinutes { get; set; }
+    /// <summary>Added to the wage, for example for night work.</summary>
+    public decimal ExtraPayPct { get; set; }
+    public bool Active { get; set; } = true;
+
+    public decimal Hours => (decimal)(End - Start).TotalMinutes / 60 - BreakMinutes / 60m;
+}
+
+/// <summary>A day on which one line does not follow the factory calendar. Zero hours means closed.</summary>
+public class LineDay { public int LineId { get; set; } public DateOnly Date { get; set; } public decimal Hours { get; set; } public string Note { get; set; } = ""; }
 
 public class WorkCenterRateRow
 {
@@ -93,6 +137,7 @@ public class Supplier
     public required string City { get; set; }
     public required string Country { get; set; }
     public string Email { get; set; } = "";
+    public bool Active { get; set; } = true;
     public List<SupplierRoute> Routes { get; set; } = [];
 }
 
@@ -172,8 +217,12 @@ public class PurchaseOrderLine
     public required string Currency { get; set; }
     /// <summary>Orders or stock this was bought for, at the time of ordering.</summary>
     public string BoughtFor { get; set; } = "";
+    /// <summary>The same with quantities, so a customer who cancels can be charged for the parts bought for them.</summary>
+    public List<BoughtForOrder> Orders { get; set; } = [];
     public List<Shipment> Shipments { get; set; } = [];
 }
+
+public class BoughtForOrder { public int LineId { get; set; } public int OrderId { get; set; } public decimal Quantity { get; set; } }
 
 public class Shipment
 {
@@ -188,6 +237,8 @@ public class Shipment
     public DateOnly ConfirmedEta { get; set; }
     public DateOnly Eta { get; set; }
     public DateOnly? ArrivedOn { get; set; }
+    /// <summary>The rest will not come any more.</summary>
+    public DateOnly? CancelledOn { get; set; }
     public int CustomsDays { get; set; }
     public decimal ExtraCostTry { get; set; }
     public uint Version { get; set; }
@@ -206,12 +257,40 @@ public class EtaChange
     public DateTime ChangedAt { get; set; }
 }
 
+public class Customer
+{
+    public int Id { get; set; }
+    public required string Code { get; set; }
+    public required string Name { get; set; }
+    /// <summary>VKN or TCKN. For a customer abroad, their own tax number or empty.</summary>
+    public string TaxNumber { get; set; } = "";
+    public string TaxOffice { get; set; } = "";
+    public string Street { get; set; } = "";
+    public string District { get; set; } = "";
+    public string City { get; set; } = "";
+    public string PostalCode { get; set; } = "";
+    public required string Country { get; set; }
+    /// <summary>Two letters, such as TR or DE.</summary>
+    public string CountryCode { get; set; } = "";
+    public string Email { get; set; } = "";
+    /// <summary>Registered for e-Fatura. Others in Türkiye get an e-Arşiv invoice.</summary>
+    public bool EInvoiceUser { get; set; }
+    /// <summary>Electronic mailbox (PK) for invoices and despatch notes.</summary>
+    public string EInvoiceAlias { get; set; } = "";
+    public string EDespatchAlias { get; set; } = "";
+    public bool Active { get; set; } = true;
+}
+
 public class CustomerOrder
 {
     public int Id { get; set; }
     public required string Number { get; set; }
-    public required string Customer { get; set; }
-    public required string Country { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public int? QuoteId { get; set; }
+    /// <summary>Day the order was entered.</summary>
+    public DateOnly OrderDate { get; set; }
+    public DateOnly? CancelledOn { get; set; }
     public int ItemId { get; set; }
     public ItemRow? Item { get; set; }
     public decimal Quantity { get; set; }
@@ -232,7 +311,146 @@ public class CustomerOrder
     public uint Version { get; set; }
 }
 
-public enum JobStatus { Released, Completed }
+/// <summary>All or part of an order withdrawn by the customer. The order itself keeps the quantity that is left.</summary>
+public class OrderCancellation
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public CustomerOrder? Order { get; set; }
+    public DateOnly Date { get; set; }
+    public decimal Quantity { get; set; }
+    public required string Reason { get; set; }
+    public required string CreatedBy { get; set; }
+    /// <summary>What the customer has to pay, in the order currency. Invoiced separately, after a check by finance.</summary>
+    public List<CancellationCharge> Charges { get; set; } = [];
+}
+
+public class CancellationCharge
+{
+    public int Id { get; set; }
+    public int CancellationId { get; set; }
+    /// <summary>Empty for a charge that is not a part, such as a handling fee.</summary>
+    public string Code { get; set; } = "";
+    public required string Name { get; set; }
+    public decimal Quantity { get; set; }
+    public required string Unit { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal VatPct { get; set; }
+}
+
+public enum QuoteStatus { Draft, Sent, Accepted, Declined }
+
+/// <summary>An offer to a customer. Accepting it creates one order for each line.</summary>
+public class Quote
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public QuoteStatus Status { get; set; }
+    public DateOnly Date { get; set; }
+    public DateOnly ValidUntil { get; set; }
+    public required string Currency { get; set; }
+    public DateOnly DeliveryDate { get; set; }
+    public int DeliveryDays { get; set; }
+    public Incoterm Terms { get; set; }
+    public decimal OriginCharges { get; set; }
+    public decimal Freight { get; set; }
+    public decimal Insurance { get; set; }
+    public decimal ImportDutyPct { get; set; }
+    public decimal ImportFees { get; set; }
+    public string Note { get; set; } = "";
+    public required string CreatedBy { get; set; }
+    public uint Version { get; set; }
+    public List<QuoteLine> Lines { get; set; } = [];
+}
+
+public class QuoteLine
+{
+    public int Id { get; set; }
+    public int QuoteId { get; set; }
+    public int ItemId { get; set; }
+    public ItemRow? Item { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+}
+
+/// <summary>Ready: written and numbered, not sent. Sending: handed over, answer not known yet.</summary>
+public enum EDocumentStatus { Ready, Sending, Sent, Accepted, Rejected, Failed, Cancelled }
+
+/// <summary>An official document. Once written, the database refuses any change to its number and content.</summary>
+public abstract class EDocument
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    /// <summary>ETTN. Sending the same document twice with it creates no second document.</summary>
+    public Guid Uuid { get; set; }
+    public int OrderId { get; set; }
+    public CustomerOrder? Order { get; set; }
+    public DateTime IssuedAt { get; set; }
+    public required string Xml { get; set; }
+    public EDocumentStatus Status { get; set; }
+    /// <summary>What the integrator or the tax office answered.</summary>
+    public string StatusNote { get; set; } = "";
+    public required string CreatedBy { get; set; }
+    public uint Version { get; set; }
+}
+
+public class Despatch : EDocument
+{
+    public DateTime LeavesAt { get; set; }
+    public string CarrierName { get; set; } = "";
+    public string CarrierTaxNumber { get; set; } = "";
+    public string DriverFirstName { get; set; } = "";
+    public string DriverLastName { get; set; } = "";
+    public string DriverId { get; set; } = "";
+    public string Plate { get; set; } = "";
+}
+
+public class Invoice : EDocument
+{
+    public InvoiceKind Kind { get; set; }
+    /// <summary>Set when this invoices the parts of a cancelled order instead of a delivery.</summary>
+    public int? CancellationId { get; set; }
+    public required string Currency { get; set; }
+    public decimal ExchangeRate { get; set; }
+    public decimal Net { get; set; }
+    public decimal Vat { get; set; }
+    public decimal Total { get; set; }
+    public DateOnly? DueDate { get; set; }
+}
+
+/// <summary>Last number given in one series and year. A row, not a sequence, because official numbers may have no gaps.</summary>
+public class DocumentCounter { public required string Series { get; set; } public int Year { get; set; } public int Last { get; set; } }
+
+public enum ChangeAction { Added, Changed, Deleted }
+
+/// <summary>Who changed what. Written automatically for every record, and never changed afterwards.</summary>
+public class ChangeEntry
+{
+    public long Id { get; set; }
+    public DateTime At { get; set; }
+    public required string By { get; set; }
+    public ChangeAction Action { get; set; }
+    public required string Entity { get; set; }
+    public required string EntityId { get; set; }
+    /// <summary>The code, number or name people know the record by.</summary>
+    public required string Label { get; set; }
+    /// <summary>JSON list of field, old value and new value.</summary>
+    public required string Fields { get; set; }
+}
+
+public class SignInEntry
+{
+    public long Id { get; set; }
+    public DateTime At { get; set; }
+    public required string Email { get; set; }
+    /// <summary>signed_in, signed_out or refused.</summary>
+    public required string Event { get; set; }
+    public string Ip { get; set; } = "";
+}
+
+public enum JobStatus { Released, Completed, Cancelled }
 
 public class Job
 {
@@ -247,14 +465,40 @@ public class Job
     public JobStatus Status { get; set; }
     public decimal CompletedQuantity { get; set; }
     public DateOnly? CompletedOn { get; set; }
-    /// <summary>Cost of the components taken from stock, fixed at completion.</summary>
+    /// <summary>The parts are taken from stock when the first sub-job is finished.</summary>
+    public bool PartsTaken { get; set; }
+    /// <summary>Cost of the components taken from stock, fixed on that day.</summary>
     public decimal MaterialCostTry { get; set; }
     public required string CreatedBy { get; set; }
     public uint Version { get; set; }
     public List<TimeEntry> Times { get; set; } = [];
+    public List<JobStep> Steps { get; set; } = [];
 }
 
-public class Employee { public int Id { get; set; } public required string Code { get; set; } public required string Name { get; set; } public int DepartmentId { get; set; } }
+/// <summary>A sub-job: one step of a job at one place. When it is finished, its good pieces go on to the next step.</summary>
+public class JobStep
+{
+    public int Id { get; set; }
+    public int JobId { get; set; }
+    public Job? Job { get; set; }
+    public int Sequence { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    /// <summary>Null for work at a subcontractor.</summary>
+    public int? WorkCenterId { get; set; }
+    public WorkCenterRow? WorkCenter { get; set; }
+    public int? LineId { get; set; }
+    public ProductionLine? Line { get; set; }
+    public decimal SetupHours { get; set; }
+    public decimal RunHoursPerUnit { get; set; }
+    public decimal SubcontractPriceTry { get; set; }
+    public int SubcontractDays { get; set; }
+    public decimal? GoodQuantity { get; set; }
+    public DateOnly? DoneOn { get; set; }
+    public string DoneBy { get; set; } = "";
+}
+
+public class Employee { public int Id { get; set; } public required string Code { get; set; } public required string Name { get; set; } public int DepartmentId { get; set; } public bool Active { get; set; } = true; }
 
 public class EmployeePay
 {
@@ -272,6 +516,7 @@ public class TimeEntry
     public int JobId { get; set; }
     public int EmployeeId { get; set; }
     public int WorkCenterId { get; set; }
+    public int? ShiftId { get; set; }
     public DateOnly Date { get; set; }
     public decimal Hours { get; set; }
     public bool Overtime { get; set; }
@@ -292,4 +537,26 @@ public class StockMovement
 
 public class Holiday { public DateOnly Date { get; set; } public required string Name { get; set; } }
 public class WorkingSaturday { public DateOnly Date { get; set; } }
-public class Settings { public int Id { get; set; } public required string CompanyName { get; set; } public string CompanyAddress { get; set; } = ""; public decimal OverheadPct { get; set; } public decimal OvertimePct { get; set; } }
+
+public class Settings
+{
+    public int Id { get; set; }
+    public required string CompanyName { get; set; }
+    public string TaxNumber { get; set; } = "";
+    public string TaxOffice { get; set; } = "";
+    public string Street { get; set; } = "";
+    public string District { get; set; } = "";
+    public string City { get; set; } = "";
+    public string PostalCode { get; set; } = "";
+    public string Email { get; set; } = "";
+    public decimal OverheadPct { get; set; }
+    public decimal OvertimePct { get; set; }
+    /// <summary>With TICARIFATURA the buyer can refuse an e-Fatura in the system; with TEMELFATURA not.</summary>
+    public string InvoiceProfile { get; set; } = "TICARIFATURA";
+    /// <summary>First three characters of the official numbers.</summary>
+    public string InvoiceSeries { get; set; } = "FTR";
+    public string ArchiveSeries { get; set; } = "ARS";
+    public string DespatchSeries { get; set; } = "IRS";
+
+    public string Address => string.Join(", ", new[] { Street, $"{PostalCode} {District}".Trim(), City, "Türkiye" }.Where(x => x != ""));
+}

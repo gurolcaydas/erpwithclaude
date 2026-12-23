@@ -6,8 +6,6 @@ using Microsoft.EntityFrameworkCore;
 namespace Erp.Api.Endpoints;
 
 public record SimulateRequest(int? ShipmentId, DateOnly? NewEta, decimal ExtraCostTry, decimal ExchangeRateChangePct);
-public record NewOrder(string Customer, string Country, int ItemId, decimal Quantity, decimal UnitPrice, string Currency, DateOnly RequestedDate, int DeliveryDays,
-    Incoterm Terms, decimal OriginCharges, decimal Freight, decimal Insurance, decimal ImportDutyPct, decimal ImportFees);
 public record SaturdayChange(DateOnly Date, bool Working);
 
 public static class PlanEndpoints
@@ -34,41 +32,6 @@ public static class PlanEndpoints
             return Impact(Visible(before, user), Visible(after, user));
         });
 
-        app.MapGet("/orders", async (ErpDb db) => await db.Orders.OrderByDescending(o => o.Id).Select(o => new
-        {
-            o.Id, o.Number, o.Customer, o.Country, o.ItemId, o.Quantity, o.RequestedDate, o.PromisedDate, o.DeliveredOn, o.Terms,
-        }).ToListAsync());
-
-        app.MapPost("/orders", async (NewOrder r, ErpDb db, PlanningService planning) =>
-        {
-            if (string.IsNullOrWhiteSpace(r.Customer) || r.Quantity <= 0 || r.UnitPrice <= 0 || r.DeliveryDays is < 0 or > 365 || r.RequestedDate < planning.Today
-                || r.OriginCharges < 0 || r.Freight < 0 || r.Insurance < 0 || r.ImportDutyPct < 0 || r.ImportFees < 0) throw new RuleException("order_invalid");
-            if (!await db.Items.AnyAsync(i => i.Id == r.ItemId)) throw new RuleException("order_invalid");
-            if (r.Currency != "TRY" && !await db.ExchangeRates.AnyAsync(x => x.Currency == r.Currency)) throw new RuleException("currency_unknown");
-            var order = new CustomerOrder
-            {
-                Number = $"SO-{await db.NextNumber("order_no")}", Customer = r.Customer.Trim(), Country = r.Country.Trim(), ItemId = r.ItemId, Quantity = r.Quantity,
-                UnitPrice = r.UnitPrice, Currency = r.Currency, RequestedDate = r.RequestedDate, PromisedDate = r.RequestedDate, DeliveryDays = r.DeliveryDays,
-                Terms = r.Terms, OriginCharges = r.OriginCharges, Freight = r.Freight, Insurance = r.Insurance, ImportDutyPct = r.ImportDutyPct, ImportFees = r.ImportFees,
-            };
-            db.Add(order);
-            await db.SaveChangesAsync();
-            return new { order.Id, order.Number };
-        }).Requires(Permission.CreateOrders);
-
-        app.MapPost("/orders/{id:int}/deliver", async (int id, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
-        {
-            await using var tx = await db.Database.BeginTransactionAsync();
-            await db.LockStock();
-            var order = await db.Orders.SingleOrDefaultAsync(o => o.Id == id) ?? throw new NotFoundException();
-            if (order.DeliveredOn is not null) throw new RuleException("order_delivered");
-            if (await planning.StockOf(order.ItemId) < order.Quantity) throw new RuleException("stock_short");
-            order.DeliveredOn = planning.Today;
-            db.Add(new StockMovement { ItemId = order.ItemId, Quantity = -order.Quantity, Reason = "delivery", Reference = order.Number, CreatedBy = user.DisplayName(), At = planning.Now });
-            await db.SaveChangesAsync();
-            await tx.CommitAsync();
-        }).Requires(Permission.DeliverOrders);
-
         app.MapPost("/calendar/saturdays", async (SaturdayChange r, ErpDb db, PlanningService planning) =>
         {
             if (r.Date.DayOfWeek != DayOfWeek.Saturday || r.Date < planning.Today) throw new RuleException("not_saturday");
@@ -81,7 +44,7 @@ public static class PlanEndpoints
         app.MapGet("/calendar/holidays", async (ErpDb db) => await db.Holidays.OrderBy(h => h.Date).ToListAsync());
     }
 
-    private static Plan Visible(Plan plan, ClaimsPrincipal user) => user.Can(Permission.ViewCosts) ? plan : plan with
+    public static Plan Visible(Plan plan, ClaimsPrincipal user) => user.Can(Permission.ViewCosts) ? plan : plan with
     {
         Orders = plan.Orders.Select(o => o with
         {

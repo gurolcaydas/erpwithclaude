@@ -4,10 +4,15 @@ namespace Erp.Core;
 public sealed record Peg(string? OrderNumber, decimal Quantity);
 
 /// <param name="OpenJobId">Set when the job is already released; null when it is only proposed.</param>
+/// <param name="Stages">Where the job is, and when, in the order of its steps.</param>
 /// <param name="WaitingFor">The late shipment or purchase holding this job up, if any.</param>
 public sealed record PlannedJob(
     string Reference, int ItemId, string ItemCode, decimal Quantity, DateOnly Start, DateOnly Finish,
-    int? OpenJobId, string? WaitingFor, IReadOnlyList<Peg> Pegs);
+    int? OpenJobId, string? WaitingFor, IReadOnlyList<JobStage> Stages, IReadOnlyList<Peg> Pegs);
+
+/// <param name="LineId">Null while the job is at a subcontractor.</param>
+/// <param name="To">Last day at this place.</param>
+public sealed record JobStage(int? LineId, DateOnly From, DateOnly To);
 
 /// <param name="Urgent">There is no slack left: it must be ordered today.</param>
 public sealed record PlannedPurchase(
@@ -41,7 +46,8 @@ public sealed record CapacityWeek(DateOnly WeekStart, decimal PlannedHours, deci
         : PlannedHours <= AvailableHours + SaturdayHours ? CapacityAdvice.WorkSaturday : CapacityAdvice.SaturdayNotEnough;
 }
 
-public sealed record CapacityLoad(int WorkCenterId, IReadOnlyList<CapacityDay> Days, IReadOnlyList<CapacityWeek> Weeks);
+/// <summary>How busy one production line is.</summary>
+public sealed record CapacityLoad(int WorkCenterId, int LineId, IReadOnlyList<CapacityDay> Days, IReadOnlyList<CapacityWeek> Weeks);
 
 public sealed record StockWeek(DateOnly WeekStart, decimal In, decimal Out, decimal Closing);
 
@@ -58,7 +64,8 @@ public sealed record Plan(
 /// earlier than it has to be; real dates then run forwards from when components arrive, so one late part moves
 /// everything above it. The plan runs twice: the second pass aims at the dates the first pass found achievable,
 /// so when an order is late anyway its other parts are not bought early and left waiting in the warehouse.
-/// Capacity is reported but does not move dates.
+/// Each job goes to the line where it fits best at that moment, unless a person chose the line. How busy a line is
+/// is reported but does not move dates.
 /// </summary>
 public sealed class Planner
 {
@@ -84,6 +91,8 @@ public sealed class Planner
     private readonly Bom _bom;
     private readonly Dictionary<int, Item> _items;
     private readonly Dictionary<int, WorkCenter> _workCenters;
+    private readonly Dictionary<int, WorkCalendar> _lineCalendars;
+    private readonly Dictionary<(int LineId, DateOnly Date), decimal> _lineLoad = [];
     private readonly ILookup<int, RoutingStep> _routing;
     private readonly Dictionary<int, List<Supply>> _supplies = [];
     private readonly List<(PlannedJob Job, Supply Supply)> _jobs = [];
@@ -97,7 +106,11 @@ public sealed class Planner
         _bom = new Bom(data.BomLines, today);
         _items = data.Items.ToDictionary(i => i.Id);
         _workCenters = data.WorkCenters.ToDictionary(w => w.Id);
+        _lineCalendars = data.WorkCenters.SelectMany(w => w.Lines).ToDictionary(l => l.Id, l => new WorkCalendar(data.Holidays, data.WorkingSaturdays, l.Exceptions));
         _routing = data.RoutingSteps.OrderBy(s => s.Sequence).ToLookup(s => s.ItemId);
+        // Without a line that has hours, a step could never end.
+        foreach (var center in data.RoutingSteps.Concat(data.Jobs.SelectMany(j => j.StepsLeft ?? [])).Select(s => s.WorkCenterId).OfType<int>().Distinct().Select(id => _workCenters[id]))
+            if (center.Lines.Count == 0 || center.Lines.Any(l => l.HoursPerDay <= 0)) throw new InvalidOperationException($"Work centre {center.Code} has no line with working hours");
         foreach (var item in data.Items) _supplies[item.Id] = [];
         foreach (var (itemId, qty) in data.Stock.Where(s => s.Value > 0))
             AddSupply(itemId, new Supply { Reference = "STOCK", Available = today, Free = qty, Committed = true });
@@ -197,7 +210,9 @@ public sealed class Planner
         if (item.Type == ItemType.Buy)
             return Buy(item, _data.Supply.GetValueOrDefault(item.Id)?.OrderQuantity(quantity) ?? quantity, neededBy, path);
         var lot = item.JobLotSize > 0 ? Math.Ceiling(quantity / item.JobLotSize) * item.JobLotSize : quantity;
-        return Make(item, lot, _calendar.Add(neededBy, -ProductionDays(item, lot)), order, path);
+        var steps = _routing[item.Id].ToList();
+        var lines = ChooseLines(steps, lot, neededBy, null, null);
+        return Make(item, lot, LatestStart(steps, lot, lines, neededBy), steps, lines, order, path);
     }
 
     private Supply Buy(Item item, decimal quantity, DateOnly neededBy, IReadOnlyList<string> path)
@@ -224,18 +239,19 @@ public sealed class Planner
         foreach (var job in _data.Jobs.OrderBy(j => depth[j.ItemId]).ThenBy(j => j.PlannedStart).ThenBy(j => j.Id))
         {
             var item = _items[job.ItemId];
-            Make(item, job.Quantity, Max(_today, job.PlannedStart), job.Reference, [item.Code], job);
+            var start = Max(_today, job.PlannedStart);
+            var steps = job.StepsLeft ?? _routing[item.Id].ToList();
+            Make(item, job.Quantity, start, steps, ChooseLines(steps, job.Quantity, null, start, job.Lines), job.Reference, [item.Code], job);
         }
     }
 
-    private Supply Make(Item item, decimal quantity, DateOnly latestStart, string? order, IReadOnlyList<string> path, OpenJob? open = null)
+    private Supply Make(Item item, decimal quantity, DateOnly latestStart, IReadOnlyList<RoutingStep> steps, IReadOnlyDictionary<int, Line> lines, string? order, IReadOnlyList<string> path, OpenJob? open = null)
     {
-        var duration = ProductionDays(item, quantity);
-        var earliestStart = _calendar.NextWorkingDay(_today);
+        var earliestStart = Schedule(steps, quantity, lines, _today).Start;
         var start = Max(earliestStart, latestStart);
         DelayCause? cause = null;
         var used = new List<(int ItemId, decimal Quantity)>();
-        foreach (var line in _bom.Components(item.Id))
+        foreach (var line in open is { PartsTaken: true } ? [] : _bom.Components(item.Id))
         {
             var component = _items[line.ComponentId];
             var needed = Rounded(component, quantity * line.Quantity * (1 + line.ScrapPct / 100));
@@ -244,12 +260,13 @@ public sealed class Planner
             if (ready.Available > start || ready.Available == start && cause is null) cause = ready.Cause;
             start = Max(start, ready.Available);
         }
-        start = _calendar.NextWorkingDay(start);
-        var finish = _calendar.Add(start, duration);
+        var schedule = Schedule(steps, quantity, lines, start);
+        (start, var finish) = (schedule.Start, schedule.Finish);
+        foreach (var (key, hours) in schedule.Load) _lineLoad[key] = _lineLoad.GetValueOrDefault(key) + hours;
         var reference = open?.Reference ?? $"PJ-{_jobs.Count(j => j.Job.OpenJobId is null) + 1:000}";
         if (cause is null && start == earliestStart) cause = new DelayCause(DelayReason.ProductionTime, reference, finish, path);
         var supply = new Supply { Reference = reference, Available = finish, Free = quantity, Cause = cause, Committed = open is not null };
-        _jobs.Add((new PlannedJob(reference, item.Id, item.Code, quantity, start, finish, open?.Id, null, []), supply));
+        _jobs.Add((new PlannedJob(reference, item.Id, item.Code, quantity, start, finish, open?.Id, null, schedule.Stages, []), supply));
         AddSupply(item.Id, supply);
         foreach (var (itemId, qty) in used) _movements.Add((itemId, start, -qty));
         return supply;
@@ -261,16 +278,91 @@ public sealed class Planner
     private int ReplenishmentDays(Item item) => item.InboundDays +
         (_data.Supply.GetValueOrDefault(item.Id) is { } o ? o.LeadTimeDays + o.TransitDays + o.CustomsDays : 0);
 
-    private int ProductionDays(Item item, decimal quantity)
+    private sealed record JobSchedule(DateOnly Start, DateOnly Finish, IReadOnlyList<JobStage> Stages, IReadOnlyDictionary<(int LineId, DateOnly Date), decimal> Load);
+
+    /// <summary>
+    /// Walks through the steps in order. Each uses the free hours of its line, day by day, on the line's own calendar;
+    /// the next step goes on the same day if there is time left. The finish is the first working day after the last step.
+    /// </summary>
+    private JobSchedule Schedule(IReadOnlyList<RoutingStep> steps, decimal quantity, IReadOnlyDictionary<int, Line> lines, DateOnly from)
     {
-        decimal inHouse = 0;
-        var subcontract = 0;
-        foreach (var s in _routing[item.Id])
+        var stages = new List<JobStage>();
+        var load = new Dictionary<(int LineId, DateOnly Date), decimal>();
+        DateOnly? start = null;
+        var day = from;
+        var dayUsed = 0m; // part of the day that has passed
+        void NextDay() => (day, dayUsed) = (day.AddDays(1), 0);
+        foreach (var step in steps)
         {
-            if (s.WorkCenterId is { } wc) inHouse += Hours(s, quantity) / _workCenters[wc].HoursPerDay;
-            else subcontract += s.SubcontractDays;
+            DateOnly begin;
+            DateOnly end;
+            if (step.WorkCenterId is not { } center)
+            {
+                if (step.SubcontractDays == 0) continue;
+                if (dayUsed > 0) NextDay();
+                begin = day = _calendar.NextWorkingDay(day);
+                end = _calendar.Add(begin, step.SubcontractDays - 1);
+                day = end.AddDays(1);
+                stages.Add(new JobStage(null, begin, end));
+                start ??= begin;
+                continue;
+            }
+            var line = lines[center];
+            var calendar = _lineCalendars[line.Id];
+            var left = Hours(step, quantity);
+            if (left <= 0) continue;
+            if (!calendar.IsWorkingDay(day)) (day, dayUsed) = (calendar.NextWorkingDay(day), 0);
+            begin = end = day;
+            while (left > 0)
+            {
+                if (!calendar.IsWorkingDay(day)) (day, dayUsed) = (calendar.NextWorkingDay(day), 0);
+                var open = calendar.Hours(day, line.HoursPerDay);
+                var take = Math.Min(left, open * (1 - dayUsed));
+                load[(line.Id, day)] = load.GetValueOrDefault((line.Id, day)) + take;
+                left -= take;
+                end = day;
+                dayUsed = left > 0 ? 1 : dayUsed + take / open;
+                if (dayUsed >= 0.9999m) NextDay();
+            }
+            start ??= begin;
+            if (stages.Count > 0 && stages[^1].LineId == line.Id) stages[^1] = stages[^1] with { To = end };
+            else stages.Add(new JobStage(line.Id, begin, end));
         }
-        return Math.Max(1, (int)Math.Ceiling(inHouse) + subcontract);
+        if (start is null) // nothing to do still takes a day
+        {
+            start = day = _calendar.NextWorkingDay(day);
+            NextDay();
+        }
+        if (dayUsed > 0) NextDay();
+        return new JobSchedule(start.Value, _calendar.NextWorkingDay(day), stages, load);
+    }
+
+    private DateOnly LatestStart(IReadOnlyList<RoutingStep> steps, decimal quantity, IReadOnlyDictionary<int, Line> lines, DateOnly neededBy)
+    {
+        var start = _calendar.PreviousWorkingDay(neededBy);
+        neededBy = start;
+        do start = start.AddDays(-1);
+        while (Schedule(steps, quantity, lines, start) is var s && (s.Start != start || s.Finish > neededBy));
+        return start;
+    }
+
+    /// <summary>For every work centre the item needs, the line that would be overloaded least; then the one that finishes first.</summary>
+    private Dictionary<int, Line> ChooseLines(IReadOnlyList<RoutingStep> steps, decimal quantity, DateOnly? finishBy, DateOnly? startAt, IReadOnlyDictionary<int, int>? chosen)
+    {
+        var centers = steps.Select(s => s.WorkCenterId).OfType<int>().Distinct().ToList();
+        var result = centers.ToDictionary(c => c, c => _workCenters[c].Lines.FirstOrDefault(l => l.Id == chosen?.GetValueOrDefault(c)) ?? _workCenters[c].Lines[0]);
+        foreach (var center in centers.Where(c => _workCenters[c].Lines.Count > 1 && result[c].Id != chosen?.GetValueOrDefault(c)))
+        {
+            result[center] = _workCenters[center].Lines.Select(line =>
+            {
+                var trial = new Dictionary<int, Line>(result) { [center] = line };
+                var schedule = Schedule(steps, quantity, trial, Max(_today, startAt ?? LatestStart(steps, quantity, trial, finishBy!.Value)));
+                var overload = schedule.Load.Where(l => l.Key.LineId == line.Id)
+                    .Sum(l => Math.Max(0, _lineLoad.GetValueOrDefault(l.Key) + l.Value - _lineCalendars[line.Id].Hours(l.Key.Date, line.HoursPerDay)));
+                return (Line: line, Overload: overload, schedule.Finish, Start: schedule.Start.DayNumber);
+            }).OrderBy(x => x.Overload).ThenBy(x => x.Finish).ThenByDescending(x => x.Start).ThenBy(x => x.Line.Code, StringComparer.Ordinal).First().Line;
+        }
+        return result;
     }
 
     private static decimal Hours(RoutingStep step, decimal quantity) => step.SetupHours + step.RunHoursPerUnit * quantity;
@@ -347,39 +439,23 @@ public sealed class Planner
             s.NeededBy is { } n ? Math.Max(0, n.DayNumber - s.Available.DayNumber) : 0, Pegs(s), s.Free))
         .OrderBy(s => s.Usable).ThenBy(s => s.Reference, StringComparer.Ordinal).ToList();
 
-    /// <summary>Rough check: each job's hours are spread evenly over its working days.</summary>
     private List<CapacityLoad> CapacityLoads()
     {
-        var load = new Dictionary<(int WorkCenter, DateOnly Date), decimal>();
-        foreach (var (job, _) in _jobs)
-        {
-            var days = new List<DateOnly>();
-            for (var d = job.Start; d < job.Finish; d = d.AddDays(1))
-                if (_calendar.IsWorkingDay(d)) days.Add(d);
-            foreach (var step in _routing[job.ItemId])
-            {
-                if (step.WorkCenterId is not { } wc) continue;
-                foreach (var day in days)
-                    load[(wc, day)] = load.GetValueOrDefault((wc, day)) + Hours(step, job.Quantity) / days.Count;
-            }
-        }
         var lastWeek = WeekStart(_jobs.Count == 0 ? _today : _jobs.Max(j => j.Job.Finish));
-        return _data.WorkCenters.Select(center =>
+        return _data.WorkCenters.SelectMany(center => center.Lines.Select(line =>
         {
+            var calendar = _lineCalendars[line.Id];
             var days = new List<CapacityDay>();
             for (var d = _today; d < lastWeek.AddDays(7); d = d.AddDays(1))
-            {
-                var working = _calendar.IsWorkingDay(d);
-                days.Add(new CapacityDay(d, working, load.GetValueOrDefault((center.Id, d)), working ? center.HoursPerDay : 0));
-            }
+                days.Add(new CapacityDay(d, calendar.IsWorkingDay(d), _lineLoad.GetValueOrDefault((line.Id, d)), calendar.Hours(d, line.HoursPerDay)));
             var weeks = days.GroupBy(d => WeekStart(d.Date)).Select(w =>
             {
                 var saturday = w.FirstOrDefault(d => d.Date.DayOfWeek == DayOfWeek.Saturday);
                 var canAdd = saturday is { Working: false } && !_data.Holidays.Contains(saturday.Date);
-                return new CapacityWeek(w.Key, w.Sum(d => d.PlannedHours), w.Sum(d => d.AvailableHours), canAdd ? center.HoursPerDay : 0);
+                return new CapacityWeek(w.Key, w.Sum(d => d.PlannedHours), w.Sum(d => d.AvailableHours), canAdd ? line.HoursPerDay : 0);
             }).ToList();
-            return new CapacityLoad(center.Id, days, weeks);
-        }).ToList();
+            return new CapacityLoad(center.Id, line.Id, days, weeks);
+        })).ToList();
     }
 
     private List<StockProjection> StockProjections()

@@ -6,7 +6,8 @@ public sealed record EmployeeCost(int EmployeeId, decimal MonthlyCostTry, decima
     public decimal HourlyTry => MonthlyCostTry / WorkedHoursPerMonth;
 }
 
-public sealed record WorkedTime(int EmployeeId, int WorkCenterId, DateOnly Date, decimal Hours, bool Overtime);
+/// <param name="ShiftExtraPct">Extra pay for the shift, such as a night shift, added on top of any overtime.</param>
+public sealed record WorkedTime(int EmployeeId, int WorkCenterId, DateOnly Date, decimal Hours, bool Overtime, decimal ShiftExtraPct = 0);
 
 public sealed record JobCostLine(int EmployeeId, decimal Hours, decimal CostTry);
 
@@ -29,7 +30,7 @@ public static class JobCosting
                 ?? throw new MissingCostDataException($"No pay recorded for employee {t.EmployeeId} on {t.Date:yyyy-MM-dd}");
             var rate = rates.Where(r => r.WorkCenterId == t.WorkCenterId && Validity.Covers(r.ValidFrom, r.ValidTo, t.Date)).MaxBy(r => r.ValidFrom)
                 ?? throw new MissingCostDataException($"No machine rate for work centre {t.WorkCenterId} on {t.Date:yyyy-MM-dd}");
-            lines.Add(new JobCostLine(t.EmployeeId, t.Hours, t.Hours * wage.HourlyTry * (t.Overtime ? 1 + overtimePct / 100 : 1)));
+            lines.Add(new JobCostLine(t.EmployeeId, t.Hours, t.Hours * wage.HourlyTry * (1 + ((t.Overtime ? overtimePct : 0) + t.ShiftExtraPct) / 100)));
             machine += t.Hours * rate.MachinePerHourTry;
         }
         var labour = lines.Sum(l => l.CostTry);

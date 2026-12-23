@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Erp.Api.Data;
 
-public class ErpDb(DbContextOptions<ErpDb> options) : DbContext(options)
+public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor? http = null) : DbContext(options)
 {
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<AppUser> Users => Set<AppUser>();
@@ -10,6 +10,9 @@ public class ErpDb(DbContextOptions<ErpDb> options) : DbContext(options)
     public DbSet<ItemPicture> Pictures => Set<ItemPicture>();
     public DbSet<BomLineRow> BomLines => Set<BomLineRow>();
     public DbSet<WorkCenterRow> WorkCenters => Set<WorkCenterRow>();
+    public DbSet<ProductionLine> Lines => Set<ProductionLine>();
+    public DbSet<Shift> Shifts => Set<Shift>();
+    public DbSet<JobStep> JobSteps => Set<JobStep>();
     public DbSet<WorkCenterRateRow> WorkCenterRates => Set<WorkCenterRateRow>();
     public DbSet<RoutingStepRow> RoutingSteps => Set<RoutingStepRow>();
     public DbSet<ExchangeRateRow> ExchangeRates => Set<ExchangeRateRow>();
@@ -17,6 +20,13 @@ public class ErpDb(DbContextOptions<ErpDb> options) : DbContext(options)
     public DbSet<SupplierPart> SupplierParts => Set<SupplierPart>();
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
     public DbSet<Shipment> Shipments => Set<Shipment>();
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<Quote> Quotes => Set<Quote>();
+    public DbSet<OrderCancellation> Cancellations => Set<OrderCancellation>();
+    public DbSet<Despatch> Despatches => Set<Despatch>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<ChangeEntry> Changes => Set<ChangeEntry>();
+    public DbSet<SignInEntry> SignIns => Set<SignInEntry>();
     public DbSet<CustomerOrder> Orders => Set<CustomerOrder>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Employee> Employees => Set<Employee>();
@@ -35,7 +45,7 @@ public class ErpDb(DbContextOptions<ErpDb> options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder m)
     {
-        foreach (var name in (string[])["order_no", "job_no", "purchase_no"]) m.HasSequence<int>(name).StartsAt(1001);
+        foreach (var name in (string[])["order_no", "job_no", "purchase_no", "quote_no"]) m.HasSequence<int>(name).StartsAt(1001);
         m.Entity<Department>().HasIndex(x => x.Code).IsUnique();
         m.Entity<AppUser>().HasIndex(x => x.Email).IsUnique();
         m.Entity<ItemRow>().HasIndex(x => x.Code).IsUnique();
@@ -44,6 +54,20 @@ public class ErpDb(DbContextOptions<ErpDb> options) : DbContext(options)
         m.Entity<BomLineRow>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<BomLineRow>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ComponentId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<WorkCenterRow>().HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<WorkCenterRow>().HasIndex(x => x.Code).IsUnique();
+        m.Entity<ProductionLine>().HasIndex(x => x.Code).IsUnique();
+        m.Entity<ProductionLine>().HasOne<WorkCenterRow>().WithMany(x => x.Lines).HasForeignKey(x => x.WorkCenterId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<ProductionLine>().Ignore(x => x.HoursPerDay);
+        m.Entity<Shift>().Ignore(x => x.Hours);
+        m.Entity<LineShift>().HasKey(x => new { x.LineId, x.ShiftId });
+        m.Entity<LineShift>().HasOne<ProductionLine>().WithMany(x => x.Shifts).HasForeignKey(x => x.LineId);
+        m.Entity<LineShift>().HasOne(x => x.Shift).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<LineDay>().HasKey(x => new { x.LineId, x.Date });
+        m.Entity<LineDay>().HasOne<ProductionLine>().WithMany(x => x.Days).HasForeignKey(x => x.LineId);
+        m.Entity<JobStep>().HasIndex(x => new { x.JobId, x.Sequence }).IsUnique();
+        m.Entity<JobStep>().HasOne(x => x.WorkCenter).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<JobStep>().HasOne(x => x.Line).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<TimeEntry>().HasOne<Shift>().WithMany().HasForeignKey(x => x.ShiftId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<WorkCenterRateRow>().HasOne<WorkCenterRow>().WithMany().HasForeignKey(x => x.WorkCenterId);
         m.Entity<RoutingStepRow>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ItemId);
         m.Entity<RoutingStepRow>().HasOne<WorkCenterRow>().WithMany().HasForeignKey(x => x.WorkCenterId).OnDelete(DeleteBehavior.Restrict);
@@ -56,6 +80,33 @@ public class ErpDb(DbContextOptions<ErpDb> options) : DbContext(options)
         m.Entity<Shipment>().HasOne(x => x.Line).WithMany(x => x.Shipments).HasForeignKey(x => x.PurchaseOrderLineId);
         m.Entity<Shipment>().HasIndex(x => x.Reference).IsUnique();
         m.Entity<Shipment>().Property(x => x.Version).IsRowVersion();
+        m.Entity<Customer>().HasIndex(x => x.Code).IsUnique();
+        m.Entity<Quote>().HasIndex(x => x.Number).IsUnique();
+        m.Entity<Quote>().Property(x => x.Version).IsRowVersion();
+        m.Entity<Quote>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Despatch>().HasIndex(x => x.Number).IsUnique();
+        m.Entity<Despatch>().Property(x => x.LeavesAt).HasColumnType("timestamp without time zone"); // as the clock in Türkiye shows it
+        m.Entity<Despatch>().HasIndex(x => x.OrderId).IsUnique().HasFilter("\"Status\" <> 'Cancelled'");
+        m.Entity<Despatch>().HasOne(x => x.Order).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Despatch>().Property(x => x.Version).IsRowVersion();
+        m.Entity<Invoice>().HasIndex(x => x.Number).IsUnique();
+        m.Entity<Invoice>().HasIndex(x => x.OrderId, "one_invoice_per_delivery").IsUnique().HasFilter("\"Status\" <> 'Cancelled' AND \"CancellationId\" IS NULL");
+        m.Entity<Invoice>().HasIndex(x => x.CancellationId, "one_invoice_per_cancellation").IsUnique().HasFilter("\"Status\" <> 'Cancelled'");
+        m.Entity<Invoice>().HasOne<OrderCancellation>().WithMany().HasForeignKey(x => x.CancellationId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<OrderCancellation>().HasOne(x => x.Order).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<OrderCancellation>().HasMany(x => x.Charges).WithOne().HasForeignKey(x => x.CancellationId);
+        m.Entity<BoughtForOrder>().HasKey(x => new { x.LineId, x.OrderId });
+        m.Entity<BoughtForOrder>().HasOne<PurchaseOrderLine>().WithMany(x => x.Orders).HasForeignKey(x => x.LineId);
+        m.Entity<BoughtForOrder>().HasOne<CustomerOrder>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Invoice>().HasOne(x => x.Order).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Invoice>().Property(x => x.Version).IsRowVersion();
+        m.Entity<Invoice>().Property(x => x.ExchangeRate).HasPrecision(18, 6);
+        m.Entity<DocumentCounter>().HasKey(x => new { x.Series, x.Year });
+        m.Entity<ChangeEntry>().Property(x => x.Fields).HasColumnType("jsonb");
+        m.Entity<ChangeEntry>().HasIndex(x => new { x.Entity, x.EntityId });
+        m.Entity<Settings>().Ignore(x => x.Address);
+        m.Entity<CustomerOrder>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<CustomerOrder>().HasOne<Quote>().WithMany().HasForeignKey(x => x.QuoteId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<CustomerOrder>().HasIndex(x => x.Number).IsUnique();
         m.Entity<CustomerOrder>().Property(x => x.Version).IsRowVersion();
         m.Entity<Job>().HasIndex(x => x.Number).IsUnique();
@@ -73,6 +124,16 @@ public class ErpDb(DbContextOptions<ErpDb> options) : DbContext(options)
     }
 
     public Task<int> NextNumber(string sequence) => Database.SqlQuery<int>($"SELECT nextval({sequence}::regclass)::int AS \"Value\"").SingleAsync();
+
+    /// <summary>The next official number, such as FTR2027000000001. Must run in a transaction: the row stays locked until it ends, so no number is lost or given twice.</summary>
+    public async Task<string> NextOfficialNumber(string series, int year)
+    {
+        var last = (await Database.SqlQuery<int>($"""
+            INSERT INTO "DocumentCounter" ("Series", "Year", "Last") VALUES ({series}, {year}, 1)
+            ON CONFLICT ("Series", "Year") DO UPDATE SET "Last" = "DocumentCounter"."Last" + 1 RETURNING "Last" AS "Value"
+            """).ToListAsync()).Single();
+        return $"{series}{year}{last:000000000}";
+    }
 
     /// <summary>Lets one stock change happen at a time, so two people cannot use the same parts. Held until the transaction ends.</summary>
     public Task LockStock() => Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(1)");

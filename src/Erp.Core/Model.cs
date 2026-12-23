@@ -69,7 +69,13 @@ public sealed record RoutingStep(
     int ItemId, int Sequence, string Name, int? WorkCenterId, decimal SetupHours, decimal RunHoursPerUnit,
     decimal SubcontractPriceTry, int SubcontractDays);
 
-public sealed record WorkCenter(int Id, string Code, string Name, decimal HoursPerDay);
+/// <summary>A kind of work, such as assembly, done on one or more production lines.</summary>
+public sealed record WorkCenter(int Id, string Code, string Name, IReadOnlyList<Line> Lines);
+
+/// <summary>One production line. A job runs on one line of each work centre it needs.</summary>
+/// <param name="Exceptions">Its own calendar: hours on days that differ from the factory calendar, zero for closed.</param>
+public sealed record Line(int Id, string Code, decimal HoursPerDay, IReadOnlyDictionary<DateOnly, decimal> Exceptions);
+
 public sealed record WorkCenterRate(int WorkCenterId, decimal LabourPerHourTry, decimal MachinePerHourTry, DateOnly ValidFrom, DateOnly? ValidTo);
 
 public sealed record ExchangeRate(string Currency, decimal RateToTry, DateOnly ValidFrom, DateOnly? ValidTo);
@@ -79,7 +85,12 @@ public sealed record ExchangeRate(string Currency, decimal RateToTry, DateOnly V
 public sealed record OpenShipment(int Id, string Reference, int ItemId, decimal Quantity, DateOnly Eta, int CustomsDays, decimal ExtraCostTry);
 
 /// <summary>A job released to a department and not yet finished. Its components are still in stock or on order.</summary>
-public sealed record OpenJob(int Id, string Reference, int ItemId, decimal Quantity, DateOnly PlannedStart);
+/// <param name="Quantity">Good pieces still in the job.</param>
+/// <param name="Lines">The line chosen for a work centre. The plan chooses where nothing is given.</param>
+/// <param name="StepsLeft">The sub-jobs not finished yet. Null means all steps of the product.</param>
+/// <param name="PartsTaken">The parts have left the stock already.</param>
+public sealed record OpenJob(int Id, string Reference, int ItemId, decimal Quantity, DateOnly PlannedStart,
+    IReadOnlyDictionary<int, int>? Lines = null, IReadOnlyList<RoutingStep>? StepsLeft = null, bool PartsTaken = false);
 
 /// <param name="DeliveryDays">Calendar days from our door to the customer. The dates are arrival dates.</param>
 public sealed record OrderDemand(

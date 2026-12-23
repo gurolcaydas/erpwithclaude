@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Erp.Api;
 using Erp.Api.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -29,7 +30,19 @@ public sealed class ErpServer : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Erp", connection);
         builder.UseSetting("Demo:Password", Password);
         builder.UseSetting("LoginAttemptsPerMinute", "1000");
-        builder.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(new FixedClock()));
+        builder.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(new FixedClock()).AddSingleton<IEDocumentGateway>(Gateway));
+    }
+
+    public FakeGateway Gateway { get; } = new();
+
+    /// <summary>Stands in for an integrator. Starts unconnected, like the real software today.</summary>
+    public sealed class FakeGateway : IEDocumentGateway
+    {
+        public bool Connected { get; set; }
+        public Func<EDocument, GatewayAnswer> Answer { get; set; } = _ => new(EDocumentStatus.Sent, "");
+        public List<Guid> Sent { get; } = [];
+        public Task<GatewayAnswer> Send(EDocument document, string receiverAlias, CancellationToken cancel) { Sent.Add(document.Uuid); return Task.FromResult(Answer(document)); }
+        public Task<GatewayAnswer> Status(EDocument document, CancellationToken cancel) => Task.FromResult(new GatewayAnswer(EDocumentStatus.Accepted, "OK"));
     }
 
     private sealed class FixedClock : TimeProvider
@@ -58,7 +71,7 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
     public async Task Nothing_is_visible_without_signing_in()
     {
         var client = server.CreateClient();
-        foreach (var path in (string[])["/plan", "/items", "/orders", "/jobs", "/purchases", "/users", "/meta"])
+        foreach (var path in (string[])["/plan", "/items", "/orders", "/jobs", "/purchases", "/users", "/meta", "/customers", "/quotes", "/edocuments", "/logs/changes"])
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api" + path)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/login", new { email = "admin@demo.local", password = "wrong" })).StatusCode);
     }
@@ -80,7 +93,7 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         Assert.Equal(JsonValueKind.Null, order.GetProperty("cost").ValueKind);
         Assert.Equal(JsonValueKind.Null, order.GetProperty("marginTry").ValueKind);
         Assert.Equal(HttpStatusCode.Forbidden, (await warehouse.GetAsync("/api/employees/pay")).StatusCode);
-        Assert.Equal(7, (await Get(await server.SignIn("finance"), "/employees/pay")).GetArrayLength());
+        Assert.Equal(9, (await Get(await server.SignIn("finance"), "/employees/pay")).GetArrayLength());
     }
 
     [Fact]
@@ -140,7 +153,7 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         var supply = await server.SignIn("supplychain");
         var steel = await ItemId(supply, "STEEL-32");
         var supplier = (await Get(supply, "/meta")).GetProperty("suppliers").EnumerateArray().Single(s => s.GetProperty("code").GetString() == "S-BUR");
-        var body = new { supplierId = supplier.GetProperty("id").GetInt32(), routeId = supplier.GetProperty("routes")[0].GetProperty("id").GetInt32(), lines = new[] { new { itemId = steel, quantity = 130, boughtFor = "SO-1002" } } };
+        var body = new { supplierId = supplier.GetProperty("id").GetInt32(), routeId = supplier.GetProperty("routes")[0].GetProperty("id").GetInt32(), lines = new[] { new { itemId = steel, quantity = 130, @for = new[] { new { orderNumber = "SO-1002", quantity = 100 }, new { orderNumber = (string)null!, quantity = 30 } } } } };
         Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("production")).PostAsJsonAsync("/api/purchases", body)).StatusCode);
         var id = (await (await supply.PostAsJsonAsync("/api/purchases", body)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
         async Task<JsonElement> Line() => (await Get(supply, "/purchases")).EnumerateArray().Single(p => p.GetProperty("id").GetInt32() == id).GetProperty("lines")[0];
@@ -197,5 +210,239 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         Assert.Equal("picture_type", await Problem(await planning.PutAsync(url, new StringContent("<svg onload=alert(1)>"))));
         (await planning.PutAsync(url, new ByteArrayContent([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))).EnsureSuccessStatusCode();
         Assert.Equal("image/png", (await planning.GetAsync(url)).Content.Headers.ContentType!.MediaType);
+    }
+
+    private static async Task<JsonElement> Post(HttpClient c, string path, object body)
+    {
+        var r = await c.PostAsJsonAsync("/api" + path, body);
+        var text = await r.Content.ReadAsStringAsync();
+        Assert.True(r.IsSuccessStatusCode, text);
+        return text == "" ? default : JsonDocument.Parse(text).RootElement;
+    }
+
+    private static int Id(JsonElement e) => e.GetProperty("id").GetInt32();
+    private static JsonElement Find(JsonElement list, string field, string value) => list.EnumerateArray().Single(x => x.GetProperty(field).GetString() == value);
+    private static async Task<decimal> OnHand(HttpClient c, string code) => Find(await Get(c, "/items"), "code", code).GetProperty("onHand").GetDecimal();
+
+    private static async Task<int> NewOrder(HttpClient admin, string customer, string item, decimal quantity, decimal price, string currency = "TRY") =>
+        Id(await Post(admin, "/orders", new
+        {
+            customerId = Id(Find(await Get(admin, "/customers"), "name", customer)), itemId = await ItemId(admin, item), quantity, unitPrice = price, currency, requestedDate = ErpServer.Today.AddDays(200), deliveryDays = 1,
+            penaltyPctPerDay = 0, penaltyCapPct = 0, terms = "EXW", originCharges = 0, freight = 0, insurance = 0, importDutyPct = 0, importFees = 0,
+        }));
+
+    private static readonly object Truck = new { leavesAt = "2027-01-04T15:00:00", carrierName = "", carrierTaxNumber = "", driverFirstName = "Deneme", driverLastName = "Sürücü", driverId = "10000000146", plate = "16 abc 123" };
+    private static readonly object NoExtras = new { exchangeRate = 1, dueDate = ErpServer.Today.AddDays(30), mode = "Road", note = "" };
+
+    [Fact]
+    public async Task A_new_paint_line_with_shifts_adds_capacity_and_the_last_line_cannot_be_closed()
+    {
+        var planning = await server.SignIn("planning");
+        var meta = await Get(planning, "/meta");
+        var center = Find(meta.GetProperty("workCenters"), "code", "WC-PAINT");
+        int Shift(string name) => Id(Find(meta.GetProperty("shifts"), "nameEn", name));
+        object Line(string code, bool active, params int[] shifts) => new { code, name = code, nameEn = "", workCenterId = Id(center), stations = 1, shiftIds = shifts, active };
+        var overlap = await planning.PostAsJsonAsync("/api/lines", Line("PAINT-9", true, Shift("Day"), Shift("Short day")));
+        Assert.Equal("shifts_overlap", await Problem(overlap));
+        await Post(planning, "/lines", Line("PAINT-2", true, Shift("Day"), Shift("Evening"), Shift("Night")));
+        var line = Find(Find((await Get(planning, "/meta")).GetProperty("workCenters"), "code", "WC-PAINT").GetProperty("lines"), "code", "PAINT-2");
+        Assert.Equal(22.5m, line.GetProperty("hoursPerDay").GetDecimal()); // 8 + 7.5 + 7
+        (await planning.PutAsJsonAsync($"/api/lines/{Id(line)}/days", new { date = ErpServer.Today.AddDays(1), hours = 0, note = "Maintenance" })).EnsureSuccessStatusCode();
+        var load = (await Get(planning, "/plan")).GetProperty("plan").GetProperty("capacity").EnumerateArray().Single(c => c.GetProperty("lineId").GetInt32() == Id(line));
+        Assert.False(load.GetProperty("days")[1].GetProperty("working").GetBoolean());
+
+        (await planning.PutAsJsonAsync($"/api/lines/{Id(line)}", Line("PAINT-2", false, Shift("Day")))).EnsureSuccessStatusCode();
+        var first = Id(center.GetProperty("lines")[0]);
+        Assert.Equal("center_needs_line", await Problem(await planning.PutAsJsonAsync($"/api/lines/{first}", Line("PAINT-1", false, Shift("Day")))));
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("sales")).PostAsJsonAsync("/api/lines", Line("X", true, Shift("Day")))).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_job_is_handed_from_one_facility_to_the_next()
+    {
+        var admin = await server.SignIn("admin");
+        var frame = await ItemId(admin, "FRAME-P");
+        await Post(admin, $"/items/{await ItemId(admin, "FRAME-W")}/count", new { counted = 50, reason = "Test" });
+        var job = Id(await Post(admin, "/jobs", new { itemId = frame, quantity = 10, start = ErpServer.Today, madeFor = "" }));
+        async Task<JsonElement> Job() => (await Get(admin, "/jobs")).EnumerateArray().Single(j => Id(j) == job);
+        var steps = (await Job()).GetProperty("steps").EnumerateArray().ToList();
+        Assert.Equal(2, steps.Count);
+        Assert.Equal(JsonValueKind.Null, steps[0].GetProperty("lineId").ValueKind); // subcontractor
+        Assert.Equal(JsonValueKind.Number, steps[1].GetProperty("lineId").ValueKind);
+        string Finish(JsonElement s) => $"/jobs/{job}/steps/{Id(s)}/finish";
+        Assert.Equal("step_order", await Problem(await admin.PostAsJsonAsync("/api" + Finish(steps[1]), new { quantity = 10 })));
+
+        var (raw, painted) = (await OnHand(admin, "FRAME-W"), await OnHand(admin, "FRAME-P"));
+        await Post(admin, Finish(steps[0]), new { quantity = 9 });
+        Assert.Equal((raw - 10, painted), (await OnHand(admin, "FRAME-W"), await OnHand(admin, "FRAME-P")));
+        Assert.Equal("job_started", await Problem(await admin.PostAsync($"/api/jobs/{job}/cancel", null)));
+        Assert.Equal("job_invalid", await Problem(await admin.PostAsJsonAsync("/api" + Finish(steps[1]), new { quantity = 10 }))); // only 9 were handed over
+        await Post(admin, Finish(steps[1]), new { quantity = 8 });
+        Assert.Equal(painted + 8, await OnHand(admin, "FRAME-P"));
+        Assert.Equal("Completed", (await Job()).GetProperty("status").GetString());
+        Assert.Equal(1100, (await Get(admin, $"/jobs/{job}/cost")).GetProperty("actual").GetProperty("subcontract").GetDecimal()); // 10 pieces x 110
+    }
+
+    [Fact]
+    public async Task Night_shift_hours_cost_more_and_a_wrong_entry_can_be_taken_back()
+    {
+        var admin = await server.SignIn("admin");
+        var meta = await Get(admin, "/meta");
+        var job = Id(await Post(admin, "/jobs", new { itemId = await ItemId(admin, "FRAME-W"), quantity = 1, start = ErpServer.Today, madeFor = "" }));
+        object Time(decimal hours) => new
+        {
+            employeeId = Id(Find(meta.GetProperty("employees"), "code", "E-01")), workCenterId = Id(Find(meta.GetProperty("workCenters"), "code", "WC-WELD")), date = ErpServer.Today, hours, overtime = false,
+            shiftId = Id(Find(meta.GetProperty("shifts"), "nameEn", "Night")),
+        };
+        await Post(admin, $"/jobs/{job}/times", Time(7));
+        await Post(admin, $"/jobs/{job}/times", Time(-2));
+        Assert.Equal("time_correction", await Problem(await admin.PostAsJsonAsync($"/api/jobs/{job}/times", Time(-6))));
+        Assert.Equal(2400, (await Get(admin, $"/jobs/{job}/cost")).GetProperty("actual").GetProperty("labour").GetDecimal()); // 5 h x 400 + 20%
+        await admin.PostAsync($"/api/jobs/{job}/cancel", null);
+    }
+
+    [Fact]
+    public async Task An_accepted_quote_becomes_orders_and_an_expired_one_does_not()
+    {
+        var sales = await server.SignIn("sales");
+        var bike = await ItemId(sales, "BIKE-CITY");
+        var customer = Id((await Get(sales, "/customers"))[0]);
+        object Quote(decimal price) => new
+        {
+            customerId = customer, validUntil = ErpServer.Today.AddDays(10), currency = "TRY", deliveryDate = ErpServer.Today.AddDays(220), deliveryDays = 2, terms = "CIF", originCharges = 100, freight = 900, insurance = 0,
+            importDutyPct = 0, importFees = 0, note = "", lines = new[] { new { itemId = bike, quantity = 10, unitPrice = price }, new { itemId = bike, quantity = 30, unitPrice = price } },
+        };
+        var help = await Post(sales, "/quotes/price", new { quote = Quote(1), targetMarginPct = 25 });
+        var suggested = help.GetProperty("lines")[0].GetProperty("suggestedPrice").GetDecimal();
+        var priced = await Post(sales, "/quotes/price", new { quote = Quote(suggested), targetMarginPct = 25 });
+        Assert.InRange(priced.GetProperty("lines")[0].GetProperty("marginPct").GetDecimal(), 25, 25.01m);
+
+        var id = Id(await Post(sales, "/quotes", Quote(suggested)));
+        var orders = (await Post(sales, $"/quotes/{id}/accept", new { })).GetProperty("orders").EnumerateArray().Select(o => o.GetString()).ToList();
+        Assert.Equal(2, orders.Count);
+        var list = await Get(sales, "/orders");
+        Assert.Equal((225, 675), (Find(list, "number", orders[0]!).GetProperty("freight").GetDecimal(), Find(list, "number", orders[1]!).GetProperty("freight").GetDecimal())); // 900 split by value
+        Assert.Equal("quote_accepted", await Problem(await sales.PostAsJsonAsync($"/api/quotes/{id}/accept", new { })));
+        Assert.StartsWith("%PDF", System.Text.Encoding.Latin1.GetString(await sales.GetByteArrayAsync($"/api/quotes/{id}/document.pdf?lang=tr")));
+
+        var old = Id(await Post(sales, "/quotes", Quote(100)));
+        using (var scope = server.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<ErpDb>().Quotes.Where(q => q.Id == old).ExecuteUpdateAsync(q => q.SetProperty(x => x.ValidUntil, ErpServer.Today.AddDays(-1)));
+        Assert.Equal("quote_expired", await Problem(await sales.PostAsJsonAsync($"/api/quotes/{old}/accept", new { })));
+        foreach (var number in orders) await Post(sales, $"/orders/{Id(Find(list, "number", number!))}/cancel", new { quantity = Find(list, "number", number!).GetProperty("quantity").GetDecimal(), reason = "Test", stopJobs = Array.Empty<int>(), charges = Array.Empty<object>() });
+    }
+
+    [Fact]
+    public async Task Cancelling_part_of_an_order_charges_the_parts_bought_for_it()
+    {
+        var admin = await server.SignIn("admin");
+        var finance = await server.SignIn("finance");
+        var id = await NewOrder(admin, "Örnek Lojistik", "BIKE-CARGO", 10, 20000);
+        var number = (await Get(admin, "/orders")).EnumerateArray().Single(o => Id(o) == id).GetProperty("number").GetString();
+        var bursa = Find((await Get(admin, "/meta")).GetProperty("suppliers"), "code", "S-BUR");
+        await Post(admin, "/purchases", new { supplierId = Id(bursa), routeId = Id(bursa.GetProperty("routes")[0]), lines = new[] { new { itemId = await ItemId(admin, "CARGO-BOX"), quantity = 10, @for = new[] { new { orderNumber = number, quantity = 10 } } } } });
+        var job = Id(await Post(admin, "/jobs", new { itemId = await ItemId(admin, "BIKE-CARGO"), quantity = 10, start = ErpServer.Today, madeFor = number }));
+
+        var preview = await Get(admin, $"/orders/{id}/cancellation?quantity=4");
+        var part = preview.GetProperty("parts")[0];
+        Assert.Equal((4, 3200), (part.GetProperty("quantity").GetDecimal(), part.GetProperty("unitPrice").GetDecimal())); // 4 of the 10 boxes
+        Assert.Equal(job, Id(preview.GetProperty("jobs")[0]));
+        await Post(admin, $"/orders/{id}/cancel", new { quantity = 4, reason = "Customer changed plans", stopJobs = new[] { job }, charges = new[] { new { code = "CARGO-BOX", name = "Kargo kasası", quantity = 4, unit = "adet", unitPrice = 3200, vatPct = 20 } } });
+        var order = (await Get(admin, "/orders")).EnumerateArray().Single(o => Id(o) == id);
+        Assert.Equal(6, order.GetProperty("quantity").GetDecimal());
+        Assert.Equal("Cancelled", (await Get(admin, "/jobs")).EnumerateArray().Single(j => Id(j) == job).GetProperty("status").GetString());
+
+        var cancellation = Id(order.GetProperty("cancellations")[0]);
+        var invoice = Id(await Post(finance, $"/cancellations/{cancellation}/invoice", NoExtras));
+        var row = (await Get(finance, "/edocuments")).GetProperty("invoices").EnumerateArray().Single(i => Id(i) == invoice);
+        Assert.Equal((12800, 2560, 15360, "EInvoice"), (row.GetProperty("net").GetDecimal(), row.GetProperty("vat").GetDecimal(), row.GetProperty("total").GetDecimal(), row.GetProperty("kind").GetString()));
+        Assert.Equal("already_invoiced", await Problem(await finance.PostAsJsonAsync($"/api/cancellations/{cancellation}/invoice", NoExtras)));
+
+        await Post(admin, $"/orders/{id}/cancel", new { quantity = 6, reason = "The rest too", stopJobs = Array.Empty<int>(), charges = Array.Empty<object>() });
+        Assert.DoesNotContain((await Get(admin, "/plan")).GetProperty("plan").GetProperty("orders").EnumerateArray(), o => o.GetProperty("orderId").GetInt32() == id);
+    }
+
+    [Fact]
+    public async Task Delivery_writes_the_despatch_and_the_invoice_is_sent_once_an_integrator_is_connected()
+    {
+        var admin = await server.SignIn("admin");
+        var id = await NewOrder(admin, "Örnek Belediye", "BIKE-CITY", 2, 1000.55m);
+        await Post(admin, $"/items/{await ItemId(admin, "BIKE-CITY")}/count", new { counted = 10, reason = "Test" });
+        Assert.Equal("order_not_delivered", await Problem(await admin.PostAsJsonAsync($"/api/orders/{id}/invoice", NoExtras)));
+        var despatch = await Post(admin, $"/orders/{id}/deliver", Truck);
+        Assert.Matches("^IRS2027[0-9]{9}$", despatch.GetProperty("number").GetString());
+        Assert.Equal(8, await OnHand(admin, "BIKE-CITY"));
+
+        // Taken back before sending: stock returns, the number stays used, and the next one follows without a gap.
+        await Post(admin, $"/despatches/{Id(despatch)}/cancel", new { });
+        Assert.Equal(10, await OnHand(admin, "BIKE-CITY"));
+        var second = await Post(admin, $"/orders/{id}/deliver", Truck);
+        static long Serial(JsonElement e) => long.Parse(e.GetProperty("number").GetString()![7..]);
+        Assert.Equal(Serial(despatch) + 1, Serial(second));
+
+        var invoice = await Post(admin, $"/orders/{id}/invoice", NoExtras);
+        Assert.Equal("already_invoiced", await Problem(await admin.PostAsJsonAsync($"/api/despatches/{Id(second)}/cancel", new { })));
+        var xml = await admin.GetStringAsync($"/api/invoices/{Id(invoice)}/xml");
+        Assert.Contains("<cbc:PayableAmount currencyID=\"TRY\">2401.32</cbc:PayableAmount>", xml);
+        Assert.Contains(second.GetProperty("number").GetString()!, xml);
+
+        async Task<string?> Status() => (await Get(admin, "/edocuments")).GetProperty("invoices").EnumerateArray().Single(i => Id(i) == Id(invoice)).GetProperty("status").GetString();
+        var send = $"/api/invoices/{Id(invoice)}/send";
+        Assert.Equal("edoc_not_connected", await Problem(await admin.PostAsJsonAsync(send, new { })));
+        Assert.Equal("Ready", await Status());
+        server.Gateway.Connected = true;
+        server.Gateway.Answer = _ => throw new HttpRequestException("line dropped");
+        Assert.Equal(HttpStatusCode.InternalServerError, (await admin.PostAsJsonAsync(send, new { })).StatusCode);
+        Assert.Equal("Sending", await Status()); // perhaps it arrived, so it can be sent again but not cancelled
+        Assert.Equal("edoc_status", await Problem(await admin.PostAsJsonAsync($"/api/invoices/{Id(invoice)}/cancel", new { })));
+        server.Gateway.Answer = _ => new(EDocumentStatus.Sent, "");
+        (await admin.PostAsJsonAsync(send, new { })).EnsureSuccessStatusCode();
+        Assert.Single(server.Gateway.Sent.Distinct()); // the same ETTN both times
+        await Post(admin, $"/invoices/{Id(invoice)}/refresh", new { });
+        Assert.Equal("Accepted", await Status());
+        server.Gateway.Connected = false;
+
+        using var scope = server.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ErpDb>();
+        await Assert.ThrowsAsync<PostgresException>(() => db.Invoices.ExecuteUpdateAsync(i => i.SetProperty(x => x.Xml, "")));
+        await Assert.ThrowsAsync<PostgresException>(() => db.Despatches.ExecuteDeleteAsync());
+    }
+
+    [Fact]
+    public async Task Every_change_and_sign_in_is_logged_and_nobody_can_edit_the_log()
+    {
+        var planning = await server.SignIn("planning");
+        var admin = await server.SignIn("admin");
+        var item = Find(await Get(planning, "/items"), "code", "SADDLE");
+        (await planning.PutAsJsonAsync($"/api/items/{Id(item)}", new { code = "SADDLE", name = "Sele", nameEn = "Saddle", type = "Buy", stockUnit = "adet", wholeUnits = true, weightKg = 0.5, safetyStock = 12, inboundDays = 1 })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await planning.GetAsync("/api/logs/changes")).StatusCode);
+        var entry = (await Get(admin, "/logs/changes?entity=ItemRow&text=saddle")).GetProperty("entries")[0];
+        Assert.Equal(("Demo Planlama", "Changed", "SADDLE"), (entry.GetProperty("by").GetString(), entry.GetProperty("action").GetString(), entry.GetProperty("label").GetString()));
+        var field = Assert.Single(entry.GetProperty("fields").EnumerateArray());
+        Assert.Equal(("SafetyStock", "0", "12"), (field.GetProperty("field").GetString(), field.GetProperty("old").GetString(), field.GetProperty("new").GetString()));
+
+        await server.CreateClient().PostAsJsonAsync("/api/login", new { email = "intruder@demo.local", password = "x" });
+        await planning.PostAsync("/api/logout", null);
+        var events = (await Get(admin, "/logs/sign-ins")).GetProperty("entries").EnumerateArray().Select(e => (e.GetProperty("email").GetString(), e.GetProperty("event").GetString())).ToList();
+        Assert.Contains(("intruder@demo.local", "refused"), events);
+        Assert.Contains(("planning@demo.local", "signed_out"), events);
+
+        await Post(admin, "/users", new { email = "log@demo.local", name = "Log Test", role = "Sales", password = "a-secret-word" });
+        Assert.DoesNotContain("AQAAAA", (await Get(admin, "/logs/changes?entity=AppUser")).GetRawText()); // no password hash
+        using var scope = server.Services.CreateScope();
+        await Assert.ThrowsAsync<PostgresException>(() => scope.ServiceProvider.GetRequiredService<ErpDb>().Changes.ExecuteDeleteAsync());
+    }
+
+    [Fact]
+    public async Task A_price_list_can_end_and_warns_before_it_does()
+    {
+        var planning = await server.SignIn("planning");
+        var bar = await ItemId(planning, "HANDLEBAR");
+        var part = Find((await Get(planning, $"/items/{bar}/card")).GetProperty("suppliers"), "supplierItemCode", "GDN-60");
+        await Post(planning, $"/supplier-parts/{Id(part)}/prices", new { minQuantity = 0, price = 300, currency = "TRY", validFrom = ErpServer.Today, lastDay = ErpServer.Today.AddDays(20) });
+        var warning = (await Get(planning, "/prices/expiring")).EnumerateArray().Single(w => w.GetProperty("itemId").GetInt32() == bar);
+        Assert.Equal((ErpServer.Today.AddDays(20).ToString("yyyy-MM-dd"), false), (warning.GetProperty("lastDay").GetString(), warning.GetProperty("expired").GetBoolean()));
+        await Post(planning, $"/supplier-parts/{Id(part)}/prices", new { minQuantity = 0, price = 310, currency = "TRY", validFrom = ErpServer.Today.AddDays(21) });
+        Assert.DoesNotContain((await Get(planning, "/prices/expiring")).EnumerateArray(), w => w.GetProperty("itemId").GetInt32() == bar);
     }
 }

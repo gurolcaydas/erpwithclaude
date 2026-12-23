@@ -10,6 +10,8 @@ public class PlanningService(ErpDb db, TimeProvider clock)
     private static readonly TimeZoneInfo Istanbul = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
 
     public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Istanbul).DateTime);
+    public DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, Istanbul);
+    public DateTime LocalNow => Local(Now);
     public DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     public async Task<Plan> Plan(Scenario? scenario = null) => Planner.Run(await Load(), Today, scenario);
@@ -23,19 +25,31 @@ public class PlanningService(ErpDb db, TimeProvider clock)
                 i.PurchaseUnit, i.PurchaseToStock, i.WeightKg, i.InboundDays, i.JobLotSize, i.SafetyStock)).ToListAsync(),
             await db.BomLines.Select(b => new BomLine(b.Id, b.ParentId, b.ComponentId, b.Quantity, b.ScrapPct, b.ValidFrom, b.ValidTo)).ToListAsync(),
             await db.RoutingSteps.Select(r => new RoutingStep(r.ItemId, r.Sequence, r.Name, r.WorkCenterId, r.SetupHours, r.RunHoursPerUnit, r.SubcontractPriceTry, r.SubcontractDays)).ToListAsync(),
-            await db.WorkCenters.OrderBy(w => w.Id).Select(w => new WorkCenter(w.Id, w.Code, w.Name, w.HoursPerDay)).ToListAsync(),
+            (await db.WorkCenters.AsNoTracking().Include(w => w.Lines.Where(l => l.Active)).ThenInclude(l => l.Shifts).ThenInclude(s => s.Shift).Include(w => w.Lines.Where(l => l.Active)).ThenInclude(l => l.Days)
+                .AsSplitQuery().OrderBy(w => w.Id).ToListAsync()).Select(w => new WorkCenter(w.Id, w.Code, w.Name,
+                    w.Lines.Where(l => l.HoursPerDay > 0).OrderBy(l => l.Code).Select(l => new Line(l.Id, l.Code, l.HoursPerDay, l.Days.ToDictionary(d => d.Date, d => d.Hours))).ToList())).ToList(),
             await Rates(),
             parts.ToDictionary(p => p.ItemId, p => Option(p, p.Supplier!.Routes.Single(r => r.Id == p.PreferredRouteId))),
             await db.ExchangeRates.Select(r => new ExchangeRate(r.Currency, r.RateToTry, r.ValidFrom, r.ValidTo)).ToListAsync(),
             await db.StockMovements.GroupBy(m => m.ItemId).Select(g => new { g.Key, Quantity = g.Sum(m => m.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Quantity),
-            await db.Shipments.Where(s => s.ArrivedOn == null).Select(s => new OpenShipment(s.Id, s.Reference, s.Line!.ItemId, s.Quantity - s.ReceivedQuantity, s.Eta, s.CustomsDays, s.ExtraCostTry)).ToListAsync(),
-            await db.Jobs.Where(j => j.Status == JobStatus.Released).Select(j => new OpenJob(j.Id, j.Number, j.ItemId, j.Quantity, j.PlannedStart)).ToListAsync(),
-            await db.Orders.Where(o => o.DeliveredOn == null).Select(o => new OrderDemand(o.Id, o.Number, o.Customer, o.ItemId, o.Quantity, o.UnitPrice, o.Currency,
+            await db.Shipments.Where(s => s.ArrivedOn == null && s.CancelledOn == null).Select(s => new OpenShipment(s.Id, s.Reference, s.Line!.ItemId, s.Quantity - s.ReceivedQuantity, s.Eta, s.CustomsDays, s.ExtraCostTry)).ToListAsync(),
+            (await db.Jobs.AsNoTracking().Where(j => j.Status == JobStatus.Released).Include(j => j.Steps).ToListAsync()).Select(Open).ToList(),
+            await db.Orders.Where(o => o.DeliveredOn == null && o.CancelledOn == null).Select(o => new OrderDemand(o.Id, o.Number, o.Customer!.Name, o.ItemId, o.Quantity, o.UnitPrice, o.Currency,
                 o.RequestedDate, o.PromisedDate, o.DeliveryDays, o.PenaltyPctPerDay, o.PenaltyCapPct,
                 new DeliveryCharges(o.Terms, o.Currency, o.OriginCharges, o.Freight, o.Insurance, o.ImportDutyPct, o.ImportFees))).ToListAsync(),
             await db.Holidays.Select(h => h.Date).ToHashSetAsync(),
             await db.WorkingSaturdays.Select(s => s.Date).ToHashSetAsync(),
             overhead);
+    }
+
+    private static OpenJob Open(Job j)
+    {
+        var steps = j.Steps.OrderBy(s => s.Sequence).ToList();
+        var lines = new Dictionary<int, int>();
+        foreach (var s in steps.Where(s => s.DoneOn is null))
+            if (s is { WorkCenterId: { } center, LineId: { } line }) lines.TryAdd(center, line);
+        return new OpenJob(j.Id, j.Number, j.ItemId, steps.LastOrDefault(s => s.DoneOn != null)?.GoodQuantity ?? j.Quantity, j.PlannedStart, lines,
+            steps.Where(s => s.DoneOn is null).Select(s => new RoutingStep(j.ItemId, s.Sequence, s.Name, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, s.SubcontractPriceTry, s.SubcontractDays)).ToList(), j.PartsTaken);
     }
 
     public Task<List<WorkCenterRate>> Rates() =>

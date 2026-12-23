@@ -5,11 +5,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Erp.Api.Endpoints;
 
-public record NewItem(string Code, string Name, string NameEn, ItemType Type, int? DepartmentId, string StockUnit, bool WholeUnits, decimal WeightKg, decimal SafetyStock);
+public record NewItem(string Code, string Name, string NameEn, ItemType Type, int? DepartmentId, string StockUnit, bool WholeUnits, decimal WeightKg, decimal SafetyStock,
+    string PurchaseUnit = "", decimal PurchaseToStock = 1, int InboundDays = 0, decimal JobLotSize = 0, decimal VatPct = 20, string CustomsCode = "", bool Active = true);
 public record NewBomLine(int ParentId, int ComponentId, decimal Quantity, decimal ScrapPct);
 public record BomLineChange(decimal Quantity, decimal ScrapPct);
-public record NewPrice(decimal MinQuantity, decimal Price, string Currency, DateOnly ValidFrom);
-public record NewSupplierPart(int SupplierId, string SupplierItemCode, int RouteId, int LeadTimeDays, decimal MinOrderQty, decimal LotSize, decimal DutyPct, decimal Price, string Currency);
+/// <param name="LastDay">Last day the price holds. Empty means until a new price is entered.</param>
+public record NewPrice(decimal MinQuantity, decimal Price, string Currency, DateOnly ValidFrom, DateOnly? LastDay = null);
+public record PriceEnd(DateOnly? LastDay);
+public record SupplierPartChange(string SupplierItemCode, int LeadTimeDays, decimal MinOrderQty, decimal LotSize, decimal DutyPct, decimal ImportVatPct);
+public record RoutingStepInput(int Sequence, string Name, string NameEn, int? WorkCenterId, decimal SetupHours, decimal RunHoursPerUnit, decimal SubcontractPriceTry, int SubcontractDays);
+public record StockCount(decimal Counted, string Reason);
+public record NewSupplierPart(int SupplierId, string SupplierItemCode, int RouteId, int LeadTimeDays, decimal MinOrderQty, decimal LotSize, decimal DutyPct, decimal Price, string Currency, DateOnly? LastDay = null);
 public record PreferredChoice(int RouteId);
 
 public static class ProductEndpoints
@@ -22,7 +28,19 @@ public static class ProductEndpoints
         {
             planning.Today,
             Departments = await db.Departments.OrderBy(d => d.Id).ToListAsync(),
-            WorkCenters = await db.WorkCenters.OrderBy(w => w.Id).ToListAsync(),
+            WorkCenters = (await db.WorkCenters.AsNoTracking().Include(w => w.Lines).ThenInclude(l => l.Shifts).ThenInclude(s => s.Shift).Include(w => w.Lines).ThenInclude(l => l.Days).AsSplitQuery().OrderBy(w => w.Id).ToListAsync())
+                .Select(w => new
+                {
+                    w.Id, w.Code, w.Name, w.NameEn, w.DepartmentId,
+                    Lines = w.Lines.OrderBy(l => l.Code).Select(l => new
+                    {
+                        l.Id, l.Code, l.Name, l.NameEn, l.WorkCenterId, l.Stations, l.Active, l.HoursPerDay, ShiftIds = l.Shifts.Select(s => s.ShiftId),
+                        Days = l.Days.Where(d => d.Date >= planning.Today).OrderBy(d => d.Date).Select(d => new { d.Date, d.Hours, d.Note }),
+                    }),
+                }),
+            Shifts = await db.Shifts.OrderBy(s => s.Start).ToListAsync(),
+            Customers = await db.Customers.OrderBy(c => c.Name).Select(c => new { c.Id, c.Code, c.Name, c.Country, c.CountryCode, c.Active }).ToListAsync(),
+            Units = Ubl.Units.Keys,
             Employees = await db.Employees.OrderBy(e => e.Name).ToListAsync(),
             Suppliers = await db.Suppliers.Include(s => s.Routes).OrderBy(s => s.Code).ToListAsync(),
             Currencies = await db.ExchangeRates.Select(r => r.Currency).Distinct().Order().ToListAsync(),
@@ -32,25 +50,56 @@ public static class ProductEndpoints
         app.MapGet("/items", async (ErpDb db) => await db.Items.OrderBy(i => i.Code).Select(i => new
         {
             i.Id, i.Code, i.Name, i.NameEn, i.Type, i.DepartmentId, i.StockUnit, i.WholeUnits, i.PurchaseUnit, i.PurchaseToStock, i.WeightKg, i.SafetyStock,
+            i.InboundDays, i.JobLotSize, i.VatPct, i.CustomsCode, i.Active,
             HasPicture = i.Picture != null,
             OnHand = db.StockMovements.Where(m => m.ItemId == i.Id).Sum(m => m.Quantity),
         }).ToListAsync());
 
         app.MapPost("/items", async (NewItem r, ErpDb db) =>
         {
-            var code = r.Code.Trim().ToUpperInvariant();
-            if (code == "" || string.IsNullOrWhiteSpace(r.Name) || r.StockUnit.Trim() == "" || r.WeightKg < 0 || r.SafetyStock < 0) throw new RuleException("item_invalid");
-            if (r.Type == ItemType.Make && r.DepartmentId is null) throw new RuleException("department_required");
-            if (await db.Items.AnyAsync(i => i.Code == code)) throw new RuleException("code_taken");
-            var item = new ItemRow
-            {
-                Code = code, Name = r.Name.Trim(), NameEn = string.IsNullOrWhiteSpace(r.NameEn) ? r.Name.Trim() : r.NameEn.Trim(), Type = r.Type,
-                DepartmentId = r.Type == ItemType.Make ? r.DepartmentId : null, StockUnit = r.StockUnit.Trim(), PurchaseUnit = r.StockUnit.Trim(),
-                WholeUnits = r.WholeUnits, WeightKg = r.WeightKg, SafetyStock = r.SafetyStock,
-            };
+            var item = new ItemRow { Code = "", Name = "", NameEn = "", Type = r.Type };
+            await FillItem(item, r, db);
             db.Add(item);
             await db.SaveChangesAsync();
             return new { item.Id };
+        }).Requires(Permission.EditProducts);
+
+        app.MapPut("/items/{id:int}", async (int id, NewItem r, ErpDb db) =>
+        {
+            var item = await db.Items.FindAsync(id) ?? throw new NotFoundException();
+            // Stock, prices and BOMs are written in this unit, so changing it would change what they mean.
+            if (item.StockUnit != r.StockUnit.Trim() && (await db.StockMovements.AnyAsync(m => m.ItemId == id) || await db.BomLines.AnyAsync(b => b.ComponentId == id))) throw new RuleException("unit_in_use");
+            if (item.Type != r.Type && (await db.BomLines.AnyAsync(b => b.ParentId == id) || await db.SupplierParts.AnyAsync(p => p.ItemId == id) || await db.Jobs.AnyAsync(j => j.ItemId == id))) throw new RuleException("type_in_use");
+            await FillItem(item, r, db);
+            await db.SaveChangesAsync();
+        }).Requires(Permission.EditProducts);
+
+        // Says what is really on the shelf. The difference is written as a movement.
+        app.MapPost("/items/{id:int}/count", async (int id, StockCount r, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await db.LockStock();
+            var item = await db.Items.FindAsync(id) ?? throw new NotFoundException();
+            if (r.Counted < 0 || item.WholeUnits && r.Counted % 1 != 0 || string.IsNullOrWhiteSpace(r.Reason)) throw new RuleException("count_invalid");
+            var difference = r.Counted - await planning.StockOf(id);
+            if (difference == 0) return;
+            db.Add(new StockMovement { ItemId = id, Quantity = difference, Reason = "count", Reference = r.Reason.Trim(), CreatedBy = user.DisplayName(), At = planning.Now });
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }).Requires(Permission.AdjustStock);
+
+        // The steps are the sub-jobs a job passes through, such as line, paint shop, packaging.
+        app.MapPost("/items/{id:int}/steps", async (int id, RoutingStepInput r, ErpDb db) =>
+        {
+            if ((await db.Items.FindAsync(id))?.Type != ItemType.Make) throw new RuleException("bom_parent");
+            var step = new RoutingStepRow { ItemId = id, Name = "", NameEn = "" };
+            await FillStep(step, r, db);
+        }).Requires(Permission.EditProducts);
+        app.MapPut("/steps/{id:int}", async (int id, RoutingStepInput r, ErpDb db) => await FillStep(await db.RoutingSteps.FindAsync(id) ?? throw new NotFoundException(), r, db)).Requires(Permission.EditProducts);
+        app.MapDelete("/steps/{id:int}", async (int id, ErpDb db) =>
+        {
+            db.Remove(await db.RoutingSteps.FindAsync(id) ?? throw new NotFoundException());
+            await db.SaveChangesAsync();
         }).Requires(Permission.EditProducts);
 
         app.MapGet("/items/{id:int}/card", async (int id, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
@@ -61,11 +110,15 @@ public static class ProductEndpoints
             {
                 Movements = await db.StockMovements.Where(m => m.ItemId == id).OrderByDescending(m => m.Id).Take(20)
                     .Select(m => new { m.Quantity, m.Reason, m.Reference, m.CreatedBy, m.At }).ToListAsync(),
+                Steps = await db.RoutingSteps.Where(s => s.ItemId == id).OrderBy(s => s.Sequence).Select(s => new
+                {
+                    s.Id, s.Sequence, s.Name, s.NameEn, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, SubcontractPriceTry = user.Can(Permission.ViewCosts) ? s.SubcontractPriceTry : (decimal?)null, s.SubcontractDays,
+                }).ToListAsync(),
                 UsedIn = await db.BomLines.Where(b => b.ComponentId == id && b.ValidFrom <= today && (b.ValidTo == null || b.ValidTo > today))
                     .Select(b => new { b.ParentId, b.Quantity }).ToListAsync(),
                 Suppliers = await db.SupplierParts.Where(p => p.ItemId == id).OrderByDescending(p => p.Preferred).ThenBy(p => p.Supplier!.Code).Select(p => new
                 {
-                    p.Id, p.SupplierId, p.SupplierItemCode, p.LeadTimeDays, p.MinOrderQty, p.LotSize, p.DutyPct, p.Preferred, p.PreferredRouteId,
+                    p.Id, p.SupplierId, p.SupplierItemCode, p.LeadTimeDays, p.MinOrderQty, p.LotSize, p.DutyPct, p.ImportVatPct, p.Preferred, p.PreferredRouteId,
                     Prices = prices ? p.Prices.OrderBy(x => x.MinQuantity).ThenBy(x => x.ValidFrom).ToList() : null,
                 }).ToListAsync(),
             };
@@ -143,11 +196,12 @@ public static class ProductEndpoints
             if (!await db.Set<SupplierRoute>().AnyAsync(x => x.Id == r.RouteId && x.SupplierId == r.SupplierId)) throw new RuleException("route_invalid");
             if (await db.SupplierParts.AnyAsync(p => p.ItemId == id && p.SupplierId == r.SupplierId)) throw new RuleException("supplier_duplicate");
             await CheckPrice(db, 0, r.Price, r.Currency);
+            if (r.LastDay < planning.Today) throw new RuleException("price_dates");
             db.Add(new SupplierPart
             {
                 ItemId = id, SupplierId = r.SupplierId, SupplierItemCode = r.SupplierItemCode.Trim(), PreferredRouteId = r.RouteId, LeadTimeDays = r.LeadTimeDays,
                 MinOrderQty = r.MinOrderQty, LotSize = r.LotSize, DutyPct = r.DutyPct, ImportVatPct = 20, Preferred = !await db.SupplierParts.AnyAsync(p => p.ItemId == id),
-                Prices = [new SupplierPrice { Price = r.Price, Currency = r.Currency, ValidFrom = planning.Today }],
+                Prices = [new SupplierPrice { Price = r.Price, Currency = r.Currency, ValidFrom = planning.Today, ValidTo = r.LastDay?.AddDays(1) }],
             });
             await db.SaveChangesAsync();
         }).Requires(Permission.EditProducts);
@@ -155,10 +209,40 @@ public static class ProductEndpoints
         app.MapPost("/supplier-parts/{id:int}/prices", async (int id, NewPrice r, ErpDb db) =>
         {
             await CheckPrice(db, r.MinQuantity, r.Price, r.Currency);
+            if (r.LastDay < r.ValidFrom) throw new RuleException("price_dates");
             var prices = await db.Set<SupplierPrice>().Where(p => p.SupplierPartId == id && p.MinQuantity == r.MinQuantity).ToListAsync();
-            if (prices.Any(p => p.ValidFrom > r.ValidFrom)) throw new RuleException("price_later_exists");
-            foreach (var old in prices.Where(p => p.ValidTo is null || p.ValidTo > r.ValidFrom)) old.ValidTo = r.ValidFrom;
-            db.Add(new SupplierPrice { SupplierPartId = id, MinQuantity = r.MinQuantity, Price = r.Price, Currency = r.Currency, ValidFrom = r.ValidFrom });
+            RecordEndpoints.Replace(prices, r.ValidFrom, p => p.ValidFrom, p => p.ValidTo, (p, to) => p.ValidTo = to);
+            db.Add(new SupplierPrice { SupplierPartId = id, MinQuantity = r.MinQuantity, Price = r.Price, Currency = r.Currency, ValidFrom = r.ValidFrom, ValidTo = r.LastDay?.AddDays(1) });
+            await db.SaveChangesAsync();
+        }).Requires(Permission.EditProducts);
+
+        app.MapPut("/prices/{id:int}", async (int id, PriceEnd r, ErpDb db) =>
+        {
+            var price = await db.Set<SupplierPrice>().FindAsync(id) ?? throw new NotFoundException();
+            var next = await db.Set<SupplierPrice>().Where(p => p.SupplierPartId == price.SupplierPartId && p.MinQuantity == price.MinQuantity && p.Id != id && p.ValidFrom >= price.ValidFrom && p.Id > id)
+                .MinAsync(p => (DateOnly?)p.ValidFrom);
+            if (r.LastDay < price.ValidFrom) throw new RuleException("price_dates");
+            if (next is not null && (r.LastDay is null || r.LastDay >= next)) throw new RuleException("price_later_exists");
+            price.ValidTo = r.LastDay?.AddDays(1);
+            await db.SaveChangesAsync();
+        }).Requires(Permission.EditProducts);
+
+        // Prices that have run out, or will within 30 days, with nothing after them.
+        app.MapGet("/prices/expiring", async (ErpDb db, PlanningService planning) =>
+        {
+            var today = planning.Today;
+            var limit = today.AddDays(30);
+            var parts = await db.SupplierParts.AsNoTracking().Include(p => p.Supplier).Include(p => p.Prices).Where(p => p.Supplier!.Active && p.Item!.Active).ToListAsync();
+            return parts.SelectMany(p => p.Prices.GroupBy(x => x.MinQuantity).Select(g => (Part: p, MinQuantity: g.Key, End: g.Any(x => x.ValidTo is null) ? null : g.Max(x => x.ValidTo))))
+                .Where(x => x.End is { } end && end <= limit).OrderBy(x => x.End)
+                .Select(x => new { x.Part.Id, x.Part.ItemId, Supplier = x.Part.Supplier!.Name, x.MinQuantity, LastDay = x.End!.Value.AddDays(-1), Expired = x.End <= today, x.Part.Preferred });
+        }).Requires(Permission.ViewPurchasePrices);
+
+        app.MapPut("/supplier-parts/{id:int}", async (int id, SupplierPartChange r, ErpDb db) =>
+        {
+            var part = await db.SupplierParts.FindAsync(id) ?? throw new NotFoundException();
+            if (string.IsNullOrWhiteSpace(r.SupplierItemCode) || r.LeadTimeDays is < 0 or > 1000 || r.MinOrderQty < 0 || r.LotSize < 0 || r.DutyPct < 0 || r.ImportVatPct < 0) throw new RuleException("supplier_part_invalid");
+            (part.SupplierItemCode, part.LeadTimeDays, part.MinOrderQty, part.LotSize, part.DutyPct, part.ImportVatPct) = (r.SupplierItemCode.Trim(), r.LeadTimeDays, r.MinOrderQty, r.LotSize, r.DutyPct, r.ImportVatPct);
             await db.SaveChangesAsync();
         }).Requires(Permission.EditProducts);
 
@@ -167,7 +251,8 @@ public static class ProductEndpoints
             var part = await db.SupplierParts.FindAsync(id) ?? throw new NotFoundException();
             if (!await db.Set<SupplierRoute>().AnyAsync(x => x.Id == r.RouteId && x.SupplierId == part.SupplierId)) throw new RuleException("route_invalid");
             await using var tx = await db.Database.BeginTransactionAsync();
-            await db.SupplierParts.Where(p => p.ItemId == part.ItemId && p.Id != id).ExecuteUpdateAsync(p => p.SetProperty(x => x.Preferred, false));
+            foreach (var other in await db.SupplierParts.Where(p => p.ItemId == part.ItemId && p.Id != id && p.Preferred).ToListAsync()) other.Preferred = false;
+            await db.SaveChangesAsync(); // before the next one is set, because only one may be in the plan
             (part.Preferred, part.PreferredRouteId) = (true, r.RouteId);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
@@ -181,7 +266,7 @@ public static class ProductEndpoints
             var item = data.Items.SingleOrDefault(i => i.Id == id) ?? throw new NotFoundException();
             var costing = new Costing(data, planning.Today);
             var calendar = new WorkCalendar(data.Holidays, data.WorkingSaturdays);
-            var parts = await db.SupplierParts.AsNoTracking().Where(p => p.ItemId == id).Include(p => p.Supplier!.Routes).Include(p => p.Prices).ToListAsync();
+            var parts = await db.SupplierParts.AsNoTracking().Where(p => p.ItemId == id && p.Supplier!.Active).Include(p => p.Supplier!.Routes).Include(p => p.Prices).ToListAsync();
             return parts.SelectMany(p => p.Supplier!.Routes.Select(r => (Part: p, Option: PlanningService.Option(p, r)))).Select(x =>
             {
                 var o = x.Option;
@@ -201,6 +286,35 @@ public static class ProductEndpoints
                 };
             }).OrderBy(x => x.UnitCostTry ?? decimal.MaxValue).ToList();
         }).Requires(Permission.ViewPurchasePrices);
+    }
+
+    private static async Task FillItem(ItemRow i, NewItem r, ErpDb db)
+    {
+        var code = r.Code.Trim().ToUpperInvariant();
+        var unit = r.StockUnit.Trim();
+        var customs = r.CustomsCode.Replace(".", "").Replace(" ", "");
+        if (code == "" || string.IsNullOrWhiteSpace(r.Name) || r.WeightKg < 0 || r.SafetyStock < 0 || r.PurchaseToStock <= 0 || r.InboundDays is < 0 or > 365 || r.JobLotSize < 0 || r.VatPct is < 0 or > 100) throw new RuleException("item_invalid");
+        if (!Ubl.Units.ContainsKey(unit)) throw new RuleException("unit_unknown", unit);
+        if (customs != "" && (customs.Length != 12 || !customs.All(char.IsAsciiDigit))) throw new RuleException("customs_code", code);
+        if (r.Type == ItemType.Make && r.DepartmentId is null) throw new RuleException("department_required");
+        if (await db.Items.AnyAsync(x => x.Id != i.Id && x.Code == code)) throw new RuleException("code_taken");
+        (i.Code, i.Name, i.NameEn, i.Type) = (code, r.Name.Trim(), string.IsNullOrWhiteSpace(r.NameEn) ? r.Name.Trim() : r.NameEn.Trim(), r.Type);
+        (i.DepartmentId, i.StockUnit, i.WholeUnits, i.WeightKg, i.SafetyStock) = (r.Type == ItemType.Make ? r.DepartmentId : null, unit, r.WholeUnits, r.WeightKg, r.SafetyStock);
+        (i.PurchaseUnit, i.PurchaseToStock) = string.IsNullOrWhiteSpace(r.PurchaseUnit) ? (unit, 1) : (r.PurchaseUnit.Trim(), r.PurchaseToStock);
+        (i.InboundDays, i.JobLotSize, i.VatPct, i.CustomsCode, i.Active) = (r.InboundDays, r.JobLotSize, r.VatPct, customs, r.Active);
+    }
+
+    private static async Task FillStep(RoutingStepRow s, RoutingStepInput r, ErpDb db)
+    {
+        if (string.IsNullOrWhiteSpace(r.Name) || r.Sequence <= 0 || r.SetupHours < 0 || r.RunHoursPerUnit < 0 || r.SubcontractPriceTry < 0 || r.SubcontractDays is < 0 or > 365) throw new RuleException("step_invalid");
+        if (await db.RoutingSteps.AnyAsync(x => x.ItemId == s.ItemId && x.Id != s.Id && x.Sequence == r.Sequence)) throw new RuleException("step_number");
+        await using var tx = await db.Database.BeginTransactionAsync();
+        (s.Sequence, s.Name, s.NameEn, s.WorkCenterId) = (r.Sequence, r.Name.Trim(), string.IsNullOrWhiteSpace(r.NameEn) ? r.Name.Trim() : r.NameEn.Trim(), r.WorkCenterId);
+        (s.SetupHours, s.RunHoursPerUnit, s.SubcontractPriceTry, s.SubcontractDays) = r.WorkCenterId is null ? (0m, 0m, r.SubcontractPriceTry, r.SubcontractDays) : (r.SetupHours, r.RunHoursPerUnit, 0m, 0);
+        if (s.Id == 0) db.Add(s);
+        await db.SaveChangesAsync();
+        await RecordEndpoints.CheckLines(db);
+        await tx.CommitAsync();
     }
 
     private static void CheckLine(decimal quantity, decimal scrap)

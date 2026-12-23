@@ -12,6 +12,8 @@ public class PlannerTests
     private static Item Make(int id, string code) => new(id, code, code, code, ItemType.Make, "pcs", true, "pcs", 1, 1, 0, 0, 0);
     private static Item Buy(int id, string code) => new(id, code, code, code, ItemType.Buy, "pcs", true, "pcs", 1, 1, 0, 0, 0);
 
+    private static Line Line(int id, decimal hours, params (DateOnly Date, decimal Hours)[] exceptions) => new(id, $"L{id}", hours, exceptions.ToDictionary(e => e.Date, e => e.Hours));
+
     private static SupplyOption Local(int item, int lead, int transit, decimal price) => new(
         item, item, 1, "LOCAL", "Local", TransportMode.Road, lead, transit, 0, 0, 0, Incoterm.DAP, 0, 0, "TRY", 0, 0, 0, 0, 20,
         [new(0, price, "TRY", Today, null)]);
@@ -26,7 +28,7 @@ public class PlannerTests
         [Make(Bike, "BIKE"), Make(Wheel, "WHEEL"), Buy(Rim, "RIM"), Buy(Spoke, "SPOKE"), Buy(Frame, "FRAME")],
         [new(1, Bike, Wheel, 2, 0, Today, null), new(2, Bike, Frame, 1, 0, Today, null), new(3, Wheel, Rim, 1, 0, Today, null), new(4, Wheel, Spoke, 10, 0, Today, null)],
         [new(Bike, 10, "Assemble", 1, 0, 0.1m, 0, 0), new(Wheel, 10, "Build", 1, 1, 0.1m, 0, 0)],
-        [new(1, "WC", "Assembly", 8)],
+        [new(1, "WC", "Assembly", [Line(1, 8)])],
         [new(1, 200, 100, Today, null)],
         new Dictionary<int, SupplyOption> { [Rim] = Local(Rim, 3, 4, 100), [Spoke] = Local(Spoke, 2, 5, 1), [Frame] = Sea },
         [new("USD", 40, Today, null)],
@@ -294,6 +296,45 @@ public class PlannerTests
         Assert.Equal(expected, new Costing(Data(), Today).Selling(charges, 20000).Total);
     }
 
+    private static PlanningData WithLines(params Line[] lines) => Data() with
+    {
+        WorkCenters = [new(1, "WC", "Assembly", lines)], Stock = new Dictionary<int, decimal> { [Rim] = 1000, [Spoke] = 10000 },
+        // 1 h setup + 390 x 0.1 h = 40 h
+        Orders = [Order(1, "SO-1", Wheel, 390, new(2027, 3, 1)), Order(2, "SO-2", Wheel, 390, new(2027, 3, 1)), Order(3, "SO-3", Wheel, 390, new(2027, 3, 1))],
+    };
+
+    [Fact]
+    public void Jobs_are_shared_over_as_many_lines_as_there_are()
+    {
+        var one = Planner.Run(WithLines(Line(1, 8)), Today);
+        Assert.Equal(120, one.Capacity.Single().Weeks.Max(w => w.PlannedHours)); // everything on one line, 80 h too much
+
+        var three = Planner.Run(WithLines(Line(1, 8), Line(2, 8), Line(3, 8)), Today);
+        Assert.Equal([1, 2, 3], three.Jobs.Select(j => j.Stages.Single().LineId!.Value).Order());
+        Assert.All(three.Capacity, c => Assert.All(c.Weeks, w => Assert.Equal(CapacityAdvice.Fits, w.Advice)));
+    }
+
+    [Fact]
+    public void A_job_takes_as_long_as_its_own_line_needs()
+    {
+        var data = WithLines(Line(1, 4), Line(2, 8)) with { Orders = [], Jobs = [new(1, "WO-1", Wheel, 390, Today, new Dictionary<int, int> { [1] = 1 }), new(2, "WO-2", Wheel, 390, Today, new Dictionary<int, int> { [1] = 2 })] };
+        var plan = Planner.Run(data, Today);
+        Assert.Equal(new DateOnly(2027, 1, 18), plan.Jobs.Single(j => j.Reference == "WO-1").Finish); // 40 h at 4 h a day
+        Assert.Equal(new DateOnly(2027, 1, 11), plan.Jobs.Single(j => j.Reference == "WO-2").Finish);
+    }
+
+    [Fact]
+    public void Each_line_has_its_own_calendar()
+    {
+        // Line 1 is closed on Tuesday for maintenance and works on Saturday; line 2 follows the factory.
+        var data = WithLines(Line(1, 8, (new(2027, 1, 5), 0), (new(2027, 1, 9), 6)), Line(2, 8)) with { Orders = [], Jobs = [new(1, "WO-1", Wheel, 390, Today, new Dictionary<int, int> { [1] = 1 })] };
+        var plan = Planner.Run(data, Today);
+        Assert.Equal(new DateOnly(2027, 1, 12), plan.Jobs.Single().Finish); // Mon, Wed, Thu, Fri 8 h, Sat 6 h, and the last 2 h on Monday
+        var weeks = plan.Capacity.ToDictionary(c => c.LineId, c => c.Weeks[0]);
+        Assert.Equal((38m, 40m), (weeks[1].AvailableHours, weeks[2].AvailableHours));
+        Assert.Equal((38m, 0m), (weeks[1].PlannedHours, weeks[2].PlannedHours));
+    }
+
     [Fact]
     public void Actual_job_cost_uses_hours_worked_and_real_pay()
     {
@@ -306,4 +347,42 @@ public class PlannerTests
         Assert.Equal((6200, 1700, 790, 17), (cost.Labour, cost.Machine, cost.Overhead, cost.Hours));
         Assert.Equal(14390, cost.Total);
     }
+
+    [Fact]
+    public void A_job_passes_through_the_facilities_in_order()
+    {
+        // 12 h on the line, 2 days at a subcontractor, 4 h paint, 2 h packing. Paint is closed on Friday.
+        var data = Data() with
+        {
+            WorkCenters = [new(1, "WC", "Assembly", [Line(1, 8)]), new(2, "PAINT", "Paint shop", [Line(2, 8, (new(2027, 1, 8), 0))]), new(3, "PACK", "Packaging", [Line(3, 8)])],
+            RoutingSteps = [new(Wheel, 10, "Build", 1, 2, 1, 0, 0), new(Wheel, 20, "Blast", null, 0, 0, 50, 2), new(Wheel, 30, "Paint", 2, 0, 0.4m, 0, 0), new(Wheel, 40, "Pack", 3, 0, 0.2m, 0, 0)],
+            Stock = new Dictionary<int, decimal> { [Rim] = 1000, [Spoke] = 10000 }, Orders = [], Jobs = [new(1, "WO-1", Wheel, 10, Today)],
+        };
+        var job = Planner.Run(data, Today).Jobs.Single();
+        Assert.Equal(
+            [new(1, new(2027, 1, 4), new(2027, 1, 5)), new(null, new(2027, 1, 6), new(2027, 1, 7)), new(2, new(2027, 1, 11), new(2027, 1, 11)), new(3, new(2027, 1, 11), new(2027, 1, 11))], job.Stages);
+        Assert.Equal(new DateOnly(2027, 1, 12), job.Finish);
+    }
+
+    [Fact]
+    public void Finished_sub_jobs_are_not_planned_again()
+    {
+        var steps = new RoutingStep[] { new(Wheel, 10, "Build", 1, 0, 4, 0, 0), new(Wheel, 20, "Paint", 1, 0, 1, 0, 0) };
+        var all = Data() with { RoutingSteps = steps, Stock = new Dictionary<int, decimal>(), Orders = [], Jobs = [new(1, "WO-1", Wheel, 8, Today)] };
+        Assert.Equal(2, Planner.Run(all, Today).Purchases.Count);
+
+        var plan = Planner.Run(all with { Jobs = [new(1, "WO-1", Wheel, 7, Today, null, [steps[1]], true)] }, Today);
+        Assert.Empty(plan.Purchases); // the parts were used in the first step
+        Assert.Equal((Today.AddDays(1), 7m), (plan.Jobs.Single().Finish, plan.Capacity.Single().Weeks.Sum(w => w.PlannedHours)));
+    }
+
+    [Theory]
+    [InlineData("1234567890", true)]
+    [InlineData("1460415308", true)]
+    [InlineData("1234567891", false)]
+    [InlineData("10000000146", true)]
+    [InlineData("10000000147", false)]
+    [InlineData("12345", false)]
+    [InlineData("12345678a0", false)]
+    public void Tax_numbers_are_checked_by_their_last_digits(string number, bool valid) => Assert.Equal(valid, TaxNumbers.IsValid(number));
 }
