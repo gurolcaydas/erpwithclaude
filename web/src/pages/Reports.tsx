@@ -14,11 +14,10 @@ interface Report {
 }
 
 export function ReportsPage() {
-  const { t, money, num, date, meta, named, items, dynamic, lang } = useApp()
+  const { t, money, num, date, meta, named, items, dynamic, percent } = useApp()
   const [months, setMonths] = useState(6)
   const { data, error } = useData<Report>(`/reports?months=${months}`)
   if (!data) return <Loading error={error} />
-  const percent = (part: number, digits = 1) => part.toLocaleString(languages[lang].locale, { style: 'percent', maximumFractionDigits: digits })
   const share = (part: number, whole: number) => (whole ? percent(part / whole) : '–')
   const raw = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : '')
   const sum = <T,>(list: T[], of: (x: T) => number) => list.reduce((s, x) => s + of(x), 0)

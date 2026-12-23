@@ -12,7 +12,7 @@ const load = (d: CapacityDay) => (d.availableHours ? d.plannedHours / d.availabl
 const shade = (x: number) => (x > 1.0001 ? 'over' : x > 0.75 ? 's4' : x > 0.5 ? 's3' : x > 0.25 ? 's2' : x > 0 ? 's1' : 's0')
 
 export function CalendarPage() {
-  const { t, meta, named, month, weekday, num, can, date, reloadMeta } = useApp()
+  const { t, meta, named, month, weekday, num, percent, can, date, reloadMeta } = useApp()
   const plan = useData<PlanResponse>('/plan')
   const holidays = useData<{ date: string; name: string }[]>('/calendar/holidays')
   const maintenance = useData<MaintenanceState>('/maintenance')
@@ -64,7 +64,7 @@ export function CalendarPage() {
               {!outside && <>
                 {exception && <small>{exception.note || t('calendar.special')} ({num(exception.hours)} {t('hours')})</small>}
                 {work(key).map((w, i) => <a key={i} className="service" href="#/maintenance">{t('nav.maintenance')}: {named(w)} ({num(w.hours, 1)} {t('hours')})</a>)}
-                {holiday ? <small>{holiday}</small> : closed ? !exception && !work(key).length && <small>{t('calendar.off')}</small> : c && x > 0 && <strong>%{num(x * 100, 0)}{x > 1.0001 && <small>{t('calendar.over')}</small>}</strong>}
+                {holiday ? <small>{holiday}</small> : closed ? !exception && !work(key).length && <small>{t('calendar.off')}</small> : c && x > 0 && <strong>{percent(x, 0)}{x > 1.0001 && <small>{t('calendar.over')}</small>}</strong>}
                 {isSaturday && c && edit && <button disabled={action.busy} onClick={() => saturday(key, closed)}>{t(closed ? 'calendar.workSaturday' : 'calendar.cancelSaturday')}</button>}</>}
             </div>
           )
@@ -93,7 +93,7 @@ function Legend() {
 
 /** All lines side by side: which one is free, and when. */
 function Overview({ capacity, chosen, choose }: { capacity: CapacityLoad[]; chosen: number; choose: (id: number) => void }) {
-  const { t, meta, named, num, shortDate, date } = useApp()
+  const { t, meta, named, num, percent, shortDate, date } = useApp()
   const lines = new Map(meta.workCenters.flatMap(w => w.lines).map(l => [l.id, l]))
   const weeks = capacity[0].weeks.slice(0, 12)
   return (
@@ -103,7 +103,7 @@ function Overview({ capacity, chosen, choose }: { capacity: CapacityLoad[]; chos
         <tr key={c.lineId}><th><button className="link" aria-pressed={c.lineId === chosen} onClick={() => choose(c.lineId)}>{named(lines.get(c.lineId))}</button><small>{named(meta.workCenters.find(w => w.id === c.workCenterId))}</small></th>
           {c.weeks.slice(0, 12).map(w => {
             const x = w.availableHours ? w.plannedHours / w.availableHours : w.plannedHours ? 2 : 0
-            const text = w.plannedHours === 0 ? t(w.availableHours ? 'calendar.free' : 'calendar.off') : `%${num(x * 100, 0)}`
+            const text = w.plannedHours === 0 ? t(w.availableHours ? 'calendar.free' : 'calendar.off') : percent(x, 0)
             return <td key={w.weekStart} className={w.availableHours || w.plannedHours ? shade(x) : 'off'} title={`${named(lines.get(c.lineId))}, ${date(w.weekStart)}: ${num(w.plannedHours, 1)} / ${num(w.availableHours, 1)} ${t('hours')}`}>{text}</td>
           })}</tr>))}</tbody>
     </table></div>

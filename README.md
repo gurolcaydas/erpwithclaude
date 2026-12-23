@@ -4,7 +4,7 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 
 **This is a prototype.** It runs on your own computer with an invented bicycle factory as sample data. It is not ready for real business data or for the internet.
 
-[Installation](docs/install.md) · [Kurulum (Türkçe)](docs/kurulum.md) · [Rules](docs/rules.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Screenshots](docs/screenshots.md) · [Installation](docs/install.md) · [Kurulum (Türkçe)](docs/kurulum.md) · [Rules](docs/rules.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ![A late shipment: the orders and jobs that move, and the lost margin](docs/images/late-material.png)
 
@@ -21,13 +21,11 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 | Money | Invoices, payments, what is owed, job costs, suggested entries on the Turkish chart of accounts |
 | Control | Nine roles with their own permissions, and a log of every sign-in and change |
 
-<details>
-<summary>More pictures</summary>
+| Production calendar | Bill of materials | Accounting |
+|---|---|---|
+| [![Production calendar](docs/images/production-calendar.png)](docs/screenshots.md#production) | [![Bill of materials](docs/images/stock-card.png)](docs/screenshots.md#supply-and-stock) | [![Accounting](docs/images/accounting.png)](docs/screenshots.md#money) |
 
-![Production calendar: how full each line is, week by week](docs/images/production-calendar.png)
-![Accounting: entries suggested from invoices, bills and payments](docs/images/accounting.png)
-
-</details>
+[See all screens](docs/screenshots.md)
 
 ## Start it
 

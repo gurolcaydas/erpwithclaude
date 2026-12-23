@@ -20,3 +20,8 @@ What users notice, newest first. There is no numbered release yet.
 - Nine roles with permissions, and a log that cannot be changed
 - Turkish and English screens
 - `start.sh`, installation guides in English and Turkish, and automatic tests on GitHub
+- A page with pictures of every main screen
+
+### Fixed
+
+- Percentages in English are written 34%, not %34
