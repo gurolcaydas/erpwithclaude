@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
-import type { CapacityDay, CapacityWeek, PlanResponse } from '../types'
-import { Loading, Table, useAction } from '../ui'
+import type { CapacityDay, CapacityLoad, CapacityWeek, PlanResponse } from '../types'
+import { ItemName, Loading, RecordForm, Table, useAction } from '../ui'
+import { pegText } from './Supply'
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const load = (d: CapacityDay) => (d.availableHours ? d.plannedHours / d.availableHours : 0)
@@ -11,30 +12,39 @@ const load = (d: CapacityDay) => (d.availableHours ? d.plannedHours / d.availabl
 const shade = (x: number) => (x > 1.0001 ? 'over' : x > 0.75 ? 's4' : x > 0.5 ? 's3' : x > 0.25 ? 's2' : x > 0 ? 's1' : 's0')
 
 export function CalendarPage() {
-  const { t, meta, named, month, weekday, num, can, date } = useApp()
+  const { t, meta, named, month, weekday, num, can, date, reloadMeta } = useApp()
   const plan = useData<PlanResponse>('/plan')
   const holidays = useData<{ date: string; name: string }[]>('/calendar/holidays')
-  const [center, setCenter] = useState(meta.workCenters[0].id)
+  const [chosen, setChosen] = useState<number>()
   const [offset, setOffset] = useState(0)
+  const [changing, setChanging] = useState<{ date: string; hours: number; note: string; changed: boolean }>()
   const action = useAction()
   if (!plan.data || !holidays.data) return <Loading error={plan.error ?? holidays.error} />
-  const capacity = plan.data.plan.capacity.find(c => c.workCenterId === center)!
+  const all = plan.data.plan.capacity
+  const capacity = all.find(c => c.lineId === chosen) ?? all[0]
+  if (!capacity) return <><h1>{t('calendar.title')}</h1><p className="muted">{t('factory.noLine')}</p></>
+  const line = meta.workCenters.flatMap(w => w.lines).find(l => l.id === capacity.lineId)
+  const exceptions = new Map(line?.days.map(d => [d.date, d]))
   const days = new Map(capacity.days.map(d => [d.date, d]))
   const names = new Map(holidays.data.map(h => [h.date, h.name]))
   const today = new Date(meta.today + 'T00:00')
   const first = new Date(today.getFullYear(), today.getMonth() + offset, 1)
   const cells = Array.from({ length: 42 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), 1 - ((first.getDay() + 6) % 7) + i)).filter((_, i, all) => all[Math.floor(i / 7) * 7].getMonth() === first.getMonth() || all[Math.floor(i / 7) * 7 + 6].getMonth() === first.getMonth())
   const busy = capacity.weeks.filter(w => w.advice !== 'Fits')
+  const jobs = plan.data.plan.jobs.flatMap(j => j.stages.filter(s => s.lineId === capacity.lineId).map(s => ({ ...j, ...s }))).sort((a, b) => a.from.localeCompare(b.from))
+  const edit = can('EditCalendar')
+  const refresh = async () => { setChanging(undefined); await reloadMeta(); plan.reload() }
   const saturday = (day: string, working: boolean) => action.run(async () => { await call('POST', '/calendar/saturdays', { date: day, working }); plan.reload() })
   return (
     <>
-      <div className="title"><h1>{t('calendar.title')}</h1></div>
-      <div className="tabs" role="group" aria-label={t('jobs.workCenter')}>
-        {meta.workCenters.map(w => <button key={w.id} aria-pressed={w.id === center} onClick={() => setCenter(w.id)}>{named(meta.departments.find(d => d.id === w.departmentId))}<small>{named(w)}</small></button>)}
-      </div>
-      <section className={'answer ' + (busy.length ? 'warn' : 'good')}><h2>{t('calendar.answer')}</h2><p>{busy.length ? t('calendar.need', { n: busy.length }) : t('calendar.noNeed')}</p></section>
+      <div className="title"><h1>{t('calendar.title')}</h1>{edit && <a href="#/records/factory">{t('calendar.editLines')}</a>}</div>
+      <h2 className="first">{t('calendar.overview')}</h2>
+      <Overview capacity={all} chosen={capacity.lineId} choose={setChosen} />
+      <h2>{named(line)}<small>{named(meta.workCenters.find(w => w.id === capacity.workCenterId))}</small></h2>
+      <section className={'answer first ' + (busy.length ? 'warn' : 'good')}><h2>{t('calendar.answer')}</h2><p>{busy.length ? t('calendar.need', { n: busy.length }) : t('calendar.noNeed')}</p></section>
       {action.problem}
       <div className="title"><h2>{month(first)}</h2><span><button disabled={offset === 0} onClick={() => setOffset(offset - 1)}>{t('calendar.prev')}</button> <button onClick={() => setOffset(offset + 1)}>{t('calendar.next')}</button></span></div>
+      {edit && <p className="muted">{t('calendar.dayHint')}</p>}
       <div className="month">
         {cells.slice(0, 7).map(d => <b key={d.getDay()}>{weekday(d)}</b>)}
         {cells.map(d => {
@@ -42,24 +52,58 @@ export function CalendarPage() {
           const c = days.get(key)
           const outside = d.getMonth() !== first.getMonth()
           const holiday = names.get(key)
+          const exception = exceptions.get(key)
           const closed = c ? !c.working : d.getDay() % 6 === 0 || !!holiday
           const x = c ? load(c) : 0
-          const isSaturday = d.getDay() === 6 && key >= meta.today && !holiday
+          const isSaturday = d.getDay() === 6 && key >= meta.today && !holiday && !exception
           return (
             <div key={key} className={`day ${outside ? 'outside' : closed ? 'closed' : shade(x)}`} title={c?.working ? `${date(key)}: ${num(c.plannedHours, 1)} / ${num(c.availableHours, 1)} ${t('hours')}` : holiday ?? date(key)}>
-              <span>{d.getDate()}</span>
+              {edit && !outside && c ? <button className="date" aria-label={`${t('calendar.changeDay')}: ${date(key)}`} onClick={() => setChanging({ date: key, hours: exception?.hours ?? c.availableHours, note: exception?.note ?? '', changed: !!exception })}>{d.getDate()}</button> : <span>{d.getDate()}</span>}
               {!outside && <>
-                {holiday ? <small>{holiday}</small> : closed ? <small>{t('calendar.off')}</small> : c && x > 0 && <strong>%{num(x * 100, 0)}{x > 1.0001 && <small>{t('calendar.over')}</small>}</strong>}
-                {isSaturday && c && can('EditCalendar') && <button disabled={action.busy} onClick={() => saturday(key, closed)}>{t(closed ? 'calendar.workSaturday' : 'calendar.cancelSaturday')}</button>}</>}
+                {exception && <small>{exception.note || t('calendar.special')} ({num(exception.hours)} {t('hours')})</small>}
+                {holiday ? <small>{holiday}</small> : closed ? !exception && <small>{t('calendar.off')}</small> : c && x > 0 && <strong>%{num(x * 100, 0)}{x > 1.0001 && <small>{t('calendar.over')}</small>}</strong>}
+                {isSaturday && c && edit && <button disabled={action.busy} onClick={() => saturday(key, closed)}>{t(closed ? 'calendar.workSaturday' : 'calendar.cancelSaturday')}</button>}</>}
             </div>
           )
         })}
       </div>
-      <ul className="legend"><li>{t('calendar.load')}:</li>{[['s0', t('calendar.free')], ['s1', '%1–25'], ['s2', '%26–50'], ['s3', '%51–75'], ['s4', '%76–100'], ['over', t('calendar.over')]].map(([c, label]) => <li key={c}><i className={c} />{label}</li>)}</ul>
+      <Legend />
 
+      <h2>{t('calendar.jobs')}</h2>
+      <Table head={[t('start'), t('finish'), t('order'), t('product'), '#' + t('quantity'), t('for')]}>
+        {jobs.map((j, i) => <tr key={i}><td>{date(j.from)}</td><td>{date(j.to)}</td><td>{j.openJobId ? j.reference : <span className="muted">{t('calendar.proposal')}</span>}</td><td><ItemName id={j.itemId} /></td><td className="n">{num(j.quantity)}</td><td>{pegText(j.pegs, t('stock'))}</td></tr>)}
+      </Table>
       <h2>{t('calendar.weekly')}</h2>
       <Weeks weeks={capacity.weeks} />
+      {changing && <RecordForm title={`${named(line)}, ${date(changing.date)}`} start={changing} onClose={() => setChanging(undefined)} onDone={refresh} save={v => call('PUT', `/lines/${capacity.lineId}/days`, v)}
+        fields={[{ key: 'hours', label: t('calendar.dayHours'), type: 'number', hint: t('calendar.dayHoursHint') }, { key: 'note', label: t('supply.reason'), optional: true }]}>
+        {changing.changed && <p><button disabled={action.busy} onClick={() => action.run(async () => { await call('DELETE', `/lines/${capacity.lineId}/days/${changing.date}`); await refresh() })}>{t('calendar.normalDay')}</button></p>}
+      </RecordForm>}
     </>
+  )
+}
+
+function Legend() {
+  const { t } = useApp()
+  return <ul className="legend"><li>{t('calendar.load')}:</li>{[['s0', t('calendar.free')], ['s1', '%1–25'], ['s2', '%26–50'], ['s3', '%51–75'], ['s4', '%76–100'], ['over', t('calendar.over')]].map(([c, label]) => <li key={c}><i className={c} />{label}</li>)}</ul>
+}
+
+/** All lines side by side: which one is free, and when. */
+function Overview({ capacity, chosen, choose }: { capacity: CapacityLoad[]; chosen: number; choose: (id: number) => void }) {
+  const { t, meta, named, num, shortDate, date } = useApp()
+  const lines = new Map(meta.workCenters.flatMap(w => w.lines).map(l => [l.id, l]))
+  const weeks = capacity[0].weeks.slice(0, 12)
+  return (
+    <div className="scroll"><table className="heat">
+      <thead><tr><th>{t('factory.line')}</th>{weeks.map(w => <th key={w.weekStart}>{shortDate(w.weekStart)}</th>)}</tr></thead>
+      <tbody>{capacity.map(c => (
+        <tr key={c.lineId}><th><button className="link" aria-pressed={c.lineId === chosen} onClick={() => choose(c.lineId)}>{named(lines.get(c.lineId))}</button><small>{named(meta.workCenters.find(w => w.id === c.workCenterId))}</small></th>
+          {c.weeks.slice(0, 12).map(w => {
+            const x = w.availableHours ? w.plannedHours / w.availableHours : w.plannedHours ? 2 : 0
+            const text = w.plannedHours === 0 ? t(w.availableHours ? 'calendar.free' : 'calendar.off') : `%${num(x * 100, 0)}`
+            return <td key={w.weekStart} className={w.availableHours || w.plannedHours ? shade(x) : 'off'} title={`${named(lines.get(c.lineId))}, ${date(w.weekStart)}: ${num(w.plannedHours, 1)} / ${num(w.availableHours, 1)} ${t('hours')}`}>{text}</td>
+          })}</tr>))}</tbody>
+    </table></div>
   )
 }
 

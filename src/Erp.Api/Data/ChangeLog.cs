@@ -66,21 +66,24 @@ public partial class ErpDb
     private async Task<string?> Text(IProperty p, object? value, CancellationToken cancel)
     {
         if (value is null) return null;
-        if (p.GetContainingForeignKeys().FirstOrDefault() is { } fk && await FindAsync(fk.PrincipalEntityType.ClrType, [value], cancel) is { } target) return Name(Entry(target)) ?? Plain(value);
+        if (p.GetContainingForeignKeys().FirstOrDefault() is { } fk && await FindAsync(fk.PrincipalEntityType.ClrType, [value], cancel) is { } target) return await Label(Entry(target), cancel) is { Length: > 0 } name ? name : Plain(value);
         return Plain(value);
     }
 
     private async Task<string> Label(EntityEntry e, CancellationToken cancel)
     {
+        // A step called "Packaging" says little without its job or product.
+        if (e.Entity is JobStep s) return $"{await Text(e.Metadata.FindProperty(nameof(JobStep.JobId))!, s.JobId, cancel)} · {s.Name}";
+        if (e.Entity is RoutingStepRow r) return $"{await Text(e.Metadata.FindProperty(nameof(RoutingStepRow.ItemId))!, r.ItemId, cancel)} · {r.Name}";
         if (Name(e) is { } own) return own;
         // Lines, prices and wages have no name of their own, so use the record they belong to.
         foreach (var fk in e.Metadata.GetForeignKeys())
-            if (e.CurrentValues[fk.Properties[0]] is { } id && await FindAsync(fk.PrincipalEntityType.ClrType, [id], cancel) is { } parent && Name(Entry(parent)) is { } name) return name;
+            if (e.CurrentValues[fk.Properties[0]] is { } id && await FindAsync(fk.PrincipalEntityType.ClrType, [id], cancel) is { } parent && await Label(Entry(parent), cancel) is { Length: > 0 } name) return name;
         return "";
     }
 
-    private static string? Name(EntityEntry e) => new[] { "Number", "Code", "Reference", "Email", "Name", "CompanyName", "Currency", "Date" }
-        .Select(n => e.Metadata.FindProperty(n)).Where(p => p is not null && !(e.Entity is StockMovement or TimeEntry or SupplierPrice or Data.EmployeePay))
+    private static string? Name(EntityEntry e) => new[] { "Number", "Code", "Reference", "Email", "Name", "CompanyName", "SupplierItemCode", "Currency", "Date" }
+        .Select(n => e.Metadata.FindProperty(n)).Where(p => p is not null && !(e.Entity is StockMovement or TimeEntry or SupplierPrice or PurchaseOrderLine or OrderCancellation or CancellationCharge or Data.EmployeePay))
         .Select(p => Plain(e.CurrentValues[p!])).FirstOrDefault(v => !string.IsNullOrEmpty(v));
 
     private static string? Plain(object? v) => v switch
@@ -88,6 +91,7 @@ public partial class ErpDb
         null => null,
         decimal d => d.ToString("0.######", CultureInfo.InvariantCulture),
         DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        DateTime { Kind: DateTimeKind.Utc } d => TimeZoneInfo.ConvertTimeFromUtc(d, PlanningService.Istanbul).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
         DateTime d => d.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         _ => v.ToString(),

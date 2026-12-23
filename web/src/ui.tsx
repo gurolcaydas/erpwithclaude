@@ -42,10 +42,10 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>
 }
 
-export function NumberInput({ value, onChange, min = 0, step = 'any', max }: { value: number; onChange: (n: number) => void; min?: number; max?: number; step?: number | 'any' }) {
+export function NumberInput({ value, onChange, min = 0, step = 'any', max, label }: { label?: string; value: number; onChange: (n: number) => void; min?: number; max?: number; step?: number | 'any' }) {
   const [text, setText] = useState(String(value))
   useEffect(() => { setText(old => (Number(old) === value ? old : String(value))) }, [value])
-  return <input type="number" required min={min} max={max} step={step} value={text} onChange={e => { setText(e.target.value); if (e.target.value !== '') onChange(Number(e.target.value)) }} />
+  return <input type="number" required aria-label={label} min={min} max={max} step={step} value={text} onChange={e => { setText(e.target.value); if (e.target.value !== '') onChange(Number(e.target.value)) }} />
 }
 
 export function Loading({ error: e }: { error?: unknown }) {
@@ -88,4 +88,54 @@ export function CostLines({ cost, quantity }: { cost: Cost; quantity?: number })
       <tr className="sum"><td>{t('total')} (TRY)</td><td className="n">{money(cost.total)}</td>{quantity && <td className="n">{num(cost.total / quantity)}</td>}</tr>
     </tbody></table>
   )
+}
+
+type Value = string | number | boolean | null
+export interface FieldSpec<T> {
+  key: keyof T & string; label: string; hint?: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'check'
+  /** Choices for a drop-down list. The value keeps its type, so ids stay numbers. */
+  options?: [Value, string][]
+  optional?: boolean; step?: number; min?: number; max?: number | string; from?: string; when?: (v: T) => boolean
+}
+
+/** One row of fields for any record. */
+export function Fields<T extends object>({ value, set, fields }: { value: T; set: (v: T) => void; fields: FieldSpec<T>[] }) {
+  return fields.filter(f => !f.when || f.when(value)).map(f => {
+    const v = value[f.key] as Value
+    const change = (x: Value) => set({ ...value, [f.key]: x })
+    if (f.type === 'check') return <label key={f.key} className="check"><input type="checkbox" checked={!!v} onChange={e => change(e.target.checked)} />{f.label}</label>
+    return (
+      <Field key={f.key} label={f.label} hint={f.hint}>
+        {f.options ? <select required={!f.optional} value={v ? String(v) : ''} onChange={e => change(f.options!.find(o => String(o[0] ?? '') === e.target.value)?.[0] ?? (typeof v === 'number' ? 0 : null))}>
+          {!f.options.some(o => !o[0]) && !v && <option value="" />}{f.options.map(([k, label]) => <option key={String(k)} value={k ? String(k) : ''}>{label}</option>)}</select>
+          : f.type === 'number' ? <NumberInput value={Number(v)} onChange={change} step={f.step} min={f.min} max={f.max as number | undefined} />
+            : <input type={f.type ?? 'text'} required={!f.optional} min={f.from} max={f.max} value={String(v ?? '')} onChange={e => change(e.target.value === '' && f.type === 'date' ? null : e.target.value)} />}
+      </Field>
+    )
+  })
+}
+
+/** A dialog that adds or changes one record. */
+export function RecordForm<T extends object>({ title, start, fields, save, onClose, onDone, children, submit }: {
+  title: string; start: T; fields: FieldSpec<T>[]; save: (v: T) => Promise<unknown>; onClose: () => void; onDone: () => void; children?: ReactNode; submit?: string
+}) {
+  const { t } = useApp()
+  const [value, set] = useState(start)
+  return (
+    <Dialog title={title} onClose={onClose}>
+      {children}
+      <Form submit={submit ?? t('save')} onSubmit={async () => { await save(value); onDone() }}><Fields value={value} set={set} fields={fields} /></Form>
+    </Dialog>
+  )
+}
+
+/** Asks before something that cannot be undone from the screen. */
+export function Confirm({ title, text, submit, run, onClose, onDone }: { title: string; text: string; submit: string; run: () => Promise<unknown>; onClose: () => void; onDone: () => void }) {
+  return <Dialog title={title} onClose={onClose}><p>{text}</p><Form submit={submit} onSubmit={async () => { await run(); onDone() }}>{null}</Form></Dialog>
+}
+
+export const addDays = (day: string, n: number) => {
+  const d = new Date(day + 'T12:00')
+  d.setDate(d.getDate() + n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }

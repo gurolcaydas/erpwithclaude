@@ -3,9 +3,13 @@ import { createRoot } from 'react-dom/client'
 import { call } from './api'
 import { AppContext, languages, translator, type Lang, type Text } from './app'
 import { CalendarPage } from './pages/Calendar'
+import { DocumentsPage } from './pages/Documents'
 import { ItemsPage } from './pages/Items'
 import { JobsPage } from './pages/Jobs'
+import { LogPage } from './pages/Log'
 import { OrdersPage } from './pages/Orders'
+import { QuotesPage } from './pages/Quotes'
+import { RecordsPage } from './pages/Records'
 import { SupplyPage } from './pages/Supply'
 import { UsersPage } from './pages/Users'
 import { WarehousePage } from './pages/Warehouse'
@@ -14,12 +18,16 @@ import './style.css'
 
 const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: string[] }[] = [
   { path: 'orders', label: 'nav.orders', page: OrdersPage },
+  { path: 'quotes', label: 'nav.quotes', page: QuotesPage, needs: ['CreateOrders'] },
+  { path: 'documents', label: 'nav.documents', page: DocumentsPage, needs: ['DeliverOrders', 'CreateInvoices', 'CreateOrders'] },
   { path: 'jobs', label: 'nav.jobs', page: JobsPage },
   { path: 'calendar', label: 'nav.calendar', page: CalendarPage },
   { path: 'supply', label: 'nav.supply', page: SupplyPage },
   { path: 'warehouse', label: 'nav.warehouse', page: WarehousePage },
   { path: 'items', label: 'nav.items', page: ItemsPage },
-  { path: 'users', label: 'nav.users', page: UsersPage, needs: ['ManageUsers', 'ViewPay'] },
+  { path: 'records', label: 'nav.records', page: RecordsPage, needs: ['ManageCustomers', 'ManageSuppliers', 'EditCalendar', 'ManageRates', 'ViewPay', 'ManageCompany'] },
+  { path: 'users', label: 'nav.users', page: UsersPage, needs: ['ManageUsers'] },
+  { path: 'log', label: 'nav.log', page: LogPage, needs: ['ViewLog'] },
 ]
 
 function useHash() {
@@ -79,8 +87,9 @@ function Root() {
     window.addEventListener('signed-out', out)
     return () => window.removeEventListener('signed-out', out)
   }, [])
-  useEffect(() => { if (me) { call<Meta>('GET', '/meta').then(setMeta); reloadItems() } }, [me, reloadItems])
-  const app = useMemo(() => (me && meta && items ? { lang, me, meta, items, reloadItems } : null), [lang, me, meta, items, reloadItems])
+  const reloadMeta = useCallback(() => call<Meta>('GET', '/meta').then(setMeta), [])
+  useEffect(() => { if (me) { reloadMeta(); reloadItems() } }, [me, reloadItems, reloadMeta])
+  const app = useMemo(() => (me && meta && items ? { lang, me, meta, items, reloadItems, reloadMeta } : null), [lang, me, meta, items, reloadItems, reloadMeta])
 
   if (me === undefined) return null
   if (me === null) return <SignIn lang={lang} setLang={setLang} onDone={setMe} />

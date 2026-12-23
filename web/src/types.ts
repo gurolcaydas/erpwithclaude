@@ -5,14 +5,18 @@ export const allTerms: Terms[] = ['EXW', 'FCA', 'FOB', 'CFR', 'CPT', 'CIF', 'CIP
 
 export interface Me { name: string; role: string; permissions: string[] }
 export interface Department { id: Id; code: string; name: string; nameEn: string }
-export interface WorkCenter { id: Id; name: string; nameEn: string; departmentId: Id; hoursPerDay: number }
-export interface Employee { id: Id; code: string; name: string; departmentId: Id }
-export interface Route { id: Id; mode: Mode; terms: Terms; transitDays: number; customsDays: number }
-export interface Supplier { id: Id; code: string; name: string; city: string; country: string; routes: Route[] }
-export interface Meta { today: string; departments: Department[]; workCenters: WorkCenter[]; employees: Employee[]; suppliers: Supplier[]; currencies: string[]; company: string }
+export interface Line { id: Id; code: string; name: string; nameEn: string; workCenterId: Id; stations: number; active: boolean; hoursPerDay: number; shiftIds: Id[]; days: { date: string; hours: number; note: string }[] }
+export interface WorkCenter { id: Id; code: string; name: string; nameEn: string; departmentId: Id; lines: Line[] }
+export interface Shift { id: Id; name: string; nameEn: string; start: string; end: string; breakMinutes: number; extraPayPct: number; active: boolean; hours: number }
+export interface Employee { id: Id; code: string; name: string; departmentId: Id; active: boolean }
+export interface Route { id: Id; mode: Mode; terms: Terms; transitDays: number; customsDays: number; currency: string; originCharges: number; freightPerKg: number; forwardingFee: number; insurancePct: number; customsFeeTry: number }
+export interface Supplier { id: Id; code: string; name: string; city: string; country: string; email: string; active: boolean; routes: Route[] }
+export interface CustomerRef { id: Id; code: string; name: string; country: string; countryCode: string; active: boolean }
+export interface Meta { today: string; departments: Department[]; workCenters: WorkCenter[]; employees: Employee[]; suppliers: Supplier[]; customers: CustomerRef[]; shifts: Shift[]; units: string[]; currencies: string[]; company: string }
 export interface Item {
   id: Id; code: string; name: string; nameEn: string; type: 'Make' | 'Buy'; departmentId: Id | null; stockUnit: string; wholeUnits: boolean
   purchaseUnit: string; purchaseToStock: number; safetyStock: number; hasPicture: boolean; onHand: number
+  weightKg: number; inboundDays: number; jobLotSize: number; vatPct: number; customsCode: string; active: boolean
 }
 
 export interface Cost { material: number; freight: number; duty: number; fees: number; labour: number; machine: number; subcontract: number; overhead: number; total: number }
@@ -24,12 +28,12 @@ export interface OrderPlan {
   revenueTry: number | null; cost: Cost | null; sellingCost: SellingCost | null; latePenaltyTry: number | null; extraCostTry: number
   marginTry: number | null; marginPct: number | null; costProblem: string | null
 }
-export interface PlannedJob { reference: string; itemId: Id; itemCode: string; quantity: number; start: string; finish: string; openJobId: Id | null; waitingFor: string | null; pegs: Peg[] }
+export interface PlannedJob { reference: string; itemId: Id; itemCode: string; quantity: number; start: string; finish: string; openJobId: Id | null; waitingFor: string | null; stages: { lineId: Id | null; from: string; to: string }[]; pegs: Peg[] }
 export interface PlannedPurchase { reference: string; itemId: Id; itemCode: string; quantity: number; orderDate: string; available: string; urgent: boolean; pegs: Peg[] }
 export interface ShipmentUse { shipmentId: Id; daysEarly: number; unassigned: number }
 export interface CapacityDay { date: string; working: boolean; plannedHours: number; availableHours: number }
 export interface CapacityWeek { weekStart: string; plannedHours: number; availableHours: number; saturdayHours: number; advice: 'Fits' | 'WorkSaturday' | 'SaturdayNotEnough' }
-export interface CapacityLoad { workCenterId: Id; days: CapacityDay[]; weeks: CapacityWeek[] }
+export interface CapacityLoad { workCenterId: Id; lineId: Id; days: CapacityDay[]; weeks: CapacityWeek[] }
 export interface StockProjection { itemId: Id; itemCode: string; onHand: number; safetyStock: number; weeks: { weekStart: string; in: number; out: number; closing: number }[] }
 export interface Plan { date: string; orders: OrderPlan[]; jobs: PlannedJob[]; purchases: PlannedPurchase[]; shipments: ShipmentUse[]; capacity: CapacityLoad[]; stock: StockProjection[] }
 export interface PlanResponse { plan: Plan; warehouseValue: { weeks: { weekStart: string; valueTry: number }[]; missing: string[] } | null }
@@ -40,18 +44,20 @@ export interface Impact {
 }
 export interface BomNode { bomLineId: Id | null; itemId: Id; code: string; name: string; nameEn: string; type: 'Make' | 'Buy'; unit: string; quantityPerParent: number; scrapPct: number; quantity: number; cost: Cost | null; components: BomNode[] }
 export interface PriceTier { id: Id; minQuantity: number; price: number; currency: string; validFrom: string; validTo: string | null }
-export interface SupplierPart { id: Id; supplierId: Id; supplierItemCode: string; leadTimeDays: number; minOrderQty: number; lotSize: number; dutyPct: number; preferred: boolean; preferredRouteId: Id; prices: PriceTier[] | null }
+export interface SupplierPart { id: Id; supplierId: Id; supplierItemCode: string; leadTimeDays: number; minOrderQty: number; lotSize: number; dutyPct: number; importVatPct: number; preferred: boolean; preferredRouteId: Id; prices: PriceTier[] | null }
 export interface Card {
   movements: { quantity: number; reason: string; reference: string; createdBy: string; at: string }[]
+  steps: Step[]
   usedIn: { parentId: Id; quantity: number }[]
   suppliers: SupplierPart[]
 }
+export interface Step { id: Id; sequence: number; name: string; nameEn: string; workCenterId: Id | null; setupHours: number; runHoursPerUnit: number; subcontractPriceTry: number | null; subcontractDays: number }
 export interface Option {
   supplierPartId: Id; routeId: Id; supplierCode: string; supplierName: string; mode: Mode; terms: Terms; totalDays: number; orderQuantity: number
   arrivalIfOrderedToday: string; onTime: boolean; landed: { unitPrice: number; currency: string; cost: Cost; importVat: number } | null; unitCostTry: number | null; problem: string | null; inPlan: boolean
 }
 export interface Shipment {
-  id: Id; reference: string; quantity: number; receivedQuantity: number; etd: string | null; confirmedEta: string; eta: string; arrivedOn: string | null
+  id: Id; reference: string; quantity: number; receivedQuantity: number; etd: string | null; confirmedEta: string; eta: string; arrivedOn: string | null; cancelledOn: string | null
   changes: { oldEta: string; newEta: string; reason: string; changedBy: string; changedAt: string }[]
 }
 export interface Purchase {
@@ -60,6 +66,29 @@ export interface Purchase {
 }
 export interface Job {
   id: Id; number: string; itemId: Id; departmentId: Id; quantity: number; plannedStart: string; plannedFinish: string; madeFor: string
-  status: 'Released' | 'Completed'; completedQuantity: number; completedOn: string | null; hours: number
+  status: 'Released' | 'Completed' | 'Cancelled'; completedQuantity: number; completedOn: string | null; hours: number; partsTaken: boolean
+  steps: { id: Id; sequence: number; name: string; nameEn: string; workCenterId: Id | null; lineId: Id | null; goodQuantity: number | null; doneOn: string | null; doneBy: string }[]
 }
 export interface JobCostSide { material: number; labour: number; machine: number; subcontract: number; overhead: number; hours: number; total: number; employees: { employeeId: Id; hours: number; costTry: number }[] }
+
+export interface Charge { code: string; name: string; quantity: number; unit: string; unitPrice: number; vatPct: number }
+export interface Order {
+  id: Id; number: string; customerId: Id; customer: string; country: string; itemId: Id; quantity: number; orderDate: string; requestedDate: string; promisedDate: string; deliveredOn: string | null; cancelledOn: string | null
+  terms: Terms; unitPrice: number | null; currency: string; deliveryDays: number; penaltyPctPerDay: number; penaltyCapPct: number; originCharges: number; freight: number; insurance: number; importDutyPct: number; importFees: number
+  quote: string | null; cancellations: { id: Id; date: string; quantity: number; reason: string; createdBy: string; charges: Charge[] | null; invoiced: boolean }[]
+}
+export interface Customer extends CustomerRef {
+  taxNumber: string; taxOffice: string; street: string; district: string; city: string; postalCode: string; email: string; eInvoiceUser: boolean; eInvoiceAlias: string; eDespatchAlias: string
+}
+export interface QuoteBody {
+  customerId: Id; validUntil: string; currency: string; deliveryDate: string; deliveryDays: number; terms: Terms; originCharges: number; freight: number; insurance: number; importDutyPct: number; importFees: number; note: string
+  lines: { itemId: Id; quantity: number; unitPrice: number }[]
+}
+export interface Quote extends QuoteBody { id: Id; number: string; customer: string; email: string; status: 'Draft' | 'Sent' | 'Accepted' | 'Declined'; date: string; createdBy: string; orders: string[] }
+export type DocumentStatus = 'Ready' | 'Sending' | 'Sent' | 'Accepted' | 'Rejected' | 'Failed' | 'Cancelled'
+export interface EDocuments {
+  connected: boolean
+  toInvoice: { orderId: Id; cancellationId: Id | null; number: string; customer: string; countryCode: string; date: string; currency: string; net: number; lastDay: string; late: boolean }[] | null
+  invoices: { id: Id; number: string; kind: string; order: string; customer: string; issuedAt: string; currency: string; net: number; vat: number; total: number; dueDate: string | null; status: DocumentStatus; statusNote: string; forCancellation: boolean }[] | null
+  despatches: { id: Id; number: string; order: string; customer: string; issuedAt: string; leavesAt: string; plate: string; carrierName: string; status: DocumentStatus; statusNote: string; invoiced: boolean }[]
+}

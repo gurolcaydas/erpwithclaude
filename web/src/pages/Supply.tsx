@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
 import type { Impact, Option, PlannedPurchase, PlanResponse, Purchase, Shipment, SupplierPart } from '../types'
-import { Dialog, Field, Form, ItemName, Loading, NumberInput, Table, useAction } from '../ui'
+import { Confirm, Dialog, Field, Form, ItemName, Loading, NumberInput, Table, useAction } from '../ui'
 
 export const pegText = (pegs: { orderNumber: string | null }[], stock: string) => pegs.map(p => p.orderNumber ?? stock).join(', ')
 
@@ -14,21 +14,21 @@ export function SupplyPage() {
   const [comparing, setComparing] = useState<PlannedPurchase>()
   const [moving, setMoving] = useState<Shipment>()
   const [receiving, setReceiving] = useState<Shipment>()
+  const [cancelling, setCancelling] = useState<Shipment>()
   const [mixed, setMixed] = useState(false)
   const action = useAction()
   if (!plan.data || !purchases.data) return <Loading error={plan.error ?? purchases.error} />
   const proposals = plan.data.plan.purchases
-  const refresh = () => { plan.reload(); purchases.reload(); reloadItems(); setPicked([]); setComparing(undefined); setMoving(undefined); setReceiving(undefined) }
+  const refresh = () => { plan.reload(); purchases.reload(); reloadItems(); setPicked([]); setComparing(undefined); setMoving(undefined); setReceiving(undefined); setCancelling(undefined) }
 
   const order = async (list: PlannedPurchase[]) => {
     const parts = await Promise.all(list.map(async p => (await call<{ suppliers: SupplierPart[] }>('GET', `/items/${p.itemId}/card`)).suppliers.find(s => s.preferred)))
     const first = parts[0]
     if (!first || parts.some(p => p?.supplierId !== first.supplierId || p.preferredRouteId !== first.preferredRouteId)) throw new Mixed()
-    const lines = new Map<number, { itemId: number; quantity: number; boughtFor: string }>()
+    const lines = new Map<number, { itemId: number; quantity: number; for: { orderNumber: string | null; quantity: number }[] }>()
     for (const p of list) {
       const old = lines.get(p.itemId)
-      const text = pegText(p.pegs, t('stock'))
-      lines.set(p.itemId, { itemId: p.itemId, quantity: (old?.quantity ?? 0) + p.quantity, boughtFor: old ? `${old.boughtFor}, ${text}` : text })
+      lines.set(p.itemId, { itemId: p.itemId, quantity: (old?.quantity ?? 0) + p.quantity, for: [...(old?.for ?? []), ...p.pegs] })
     }
     await call('POST', '/purchases', { supplierId: first.supplierId, routeId: first.preferredRouteId, lines: [...lines.values()] })
     refresh()
@@ -41,6 +41,7 @@ export function SupplyPage() {
   return (
     <>
       <div className="title"><h1>{t('supply.title')}</h1></div>
+      {can('ViewPurchasePrices') && <Expiring />}
       <div className="title"><h2>{t('supply.proposed')}</h2>
         {can('CreatePurchases') && <button className="primary" disabled={!picked.length || action.busy} onClick={createPicked}>{t('supply.createSelected', { n: picked.length })}</button>}</div>
       <p className="muted">{t('supply.proposedHint')}</p>
@@ -69,17 +70,18 @@ export function SupplyPage() {
               const use = plan.data!.plan.shipments.find(x => x.shipmentId === s.id)
               return (
                 <tr key={s.id}>
-                  <td><ItemName id={l.itemId} /></td><td>{l.supplierItemCode}</td>
+                  <td><ItemName id={l.itemId} />{l.boughtFor && <small>{l.boughtFor}</small>}</td><td>{l.supplierItemCode}</td>
                   <td className="n">{num(s.quantity)}</td><td className="n">{num(s.receivedQuantity)}</td>
                   <td>{date(s.confirmedEta)}</td>
-                  <td>{s.arrivedOn ? <span className="tag good">{t('supply.done')}</span> : <>
+                  <td>{s.cancelledOn ? <span className="tag bad">{t('supply.cancelled')}</span> : s.arrivedOn ? <span className="tag good">{t('supply.done')}</span> : <>
                     <span className={s.eta > s.confirmedEta ? 'late' : ''}>{date(s.eta)}</span>
                     {use && use.daysEarly > 0 && <small>{t('supply.early', { n: use.daysEarly })}</small>}
                     {use && use.unassigned > 0 && <small>{t('supply.unassigned', { n: num(use.unassigned) })}</small>}
                     {s.changes.map((c, i) => <small key={i}>{date(c.oldEta)} → {date(c.newEta)}: {c.reason} ({c.changedBy})</small>)}</>}</td>
-                  <td className="n">{!s.arrivedOn && <>
-                    <button onClick={() => setMoving(s)}>{t('supply.changeEta')}</button>{' '}
-                    {can('ReceiveGoods') && <button onClick={() => setReceiving(s)}>{t('supply.receive')}</button>}</>}</td>
+                  <td className="n buttons">{!s.arrivedOn && !s.cancelledOn && <>
+                    <button onClick={() => setMoving(s)}>{t('supply.changeEta')}</button>
+                    {can('ReceiveGoods') && <button onClick={() => setReceiving(s)}>{t('supply.receive')}</button>}
+                    {can('CreatePurchases') && <button onClick={() => setCancelling(s)}>{t('supply.cancel')}</button>}</>}</td>
                 </tr>
               )
             }))}
@@ -88,12 +90,24 @@ export function SupplyPage() {
       ))}
       {comparing && <Compare purchase={comparing} onClose={() => setComparing(undefined)} onDone={refresh} />}
       {moving && <MoveShipment shipment={moving} onClose={() => setMoving(undefined)} onDone={refresh} />}
+      {cancelling && <Confirm title={`${t('supply.cancel')}: ${cancelling.reference}`} text={t('supply.cancelHint')} submit={t('supply.cancel')} run={() => call('POST', `/shipments/${cancelling.id}/cancel`)} onClose={() => setCancelling(undefined)} onDone={refresh} />}
       {receiving && <Receive shipment={receiving} onClose={() => setReceiving(undefined)} onDone={refresh} />}
     </>
   )
 }
 
 class Mixed extends Error {}
+
+/** Price lists that end soon, so a new one can be asked for in time. */
+function Expiring() {
+  const { t, date, items, named, num } = useApp()
+  const { data } = useData<{ id: number; itemId: number; supplier: string; minQuantity: number; lastDay: string; expired: boolean; preferred: boolean }[]>('/prices/expiring')
+  if (!data?.length) return null
+  return (
+    <section className="answer warn first"><h2>{t('supply.expiring')}</h2>
+      <ul>{data.map(p => <li key={p.id}><a href={`#/items/${p.itemId}`}>{named(items.get(p.itemId))}</a>, {p.supplier}{p.minQuantity > 0 && ` (${t('items.from', { n: num(p.minQuantity) })})`}: {t(p.expired ? 'supply.expiredOn' : 'supply.lastDay', { d: date(p.lastDay) })}</li>)}</ul></section>
+  )
+}
 
 function PurchaseFiles({ po }: { po: Purchase }) {
   const { t, lang, can } = useApp()

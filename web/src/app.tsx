@@ -9,7 +9,7 @@ export const languages = { tr: { label: 'Türkçe', locale: 'tr-TR', texts: tr }
 export type Lang = keyof typeof languages
 export type Text = keyof typeof tr
 
-export interface App { lang: Lang; me: Me; meta: Meta; items: Map<number, Item>; reloadItems: () => void }
+export interface App { lang: Lang; me: Me; meta: Meta; items: Map<number, Item>; reloadItems: () => void; reloadMeta: () => Promise<void> }
 export const AppContext = createContext<App>(null!)
 
 export function translator(lang: Lang) {
@@ -19,6 +19,7 @@ export function translator(lang: Lang) {
     t, lang,
     dynamic: (key: string) => (texts as Record<string, string>)[key] ?? key,
     num: (n: number, digits = 2) => n.toLocaleString(locale, { maximumFractionDigits: digits }),
+    price: (n: number) => n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     money: (n: number) => n.toLocaleString(locale, { maximumFractionDigits: 0 }),
     date: (d: string) => new Date(d + 'T00:00').toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' }),
     shortDate: (d: string) => new Date(d + 'T00:00').toLocaleDateString(locale, { day: '2-digit', month: 'short' }),
