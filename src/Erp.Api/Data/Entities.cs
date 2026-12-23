@@ -718,6 +718,68 @@ public class CustomerReturn
     public uint Version { get; set; }
 }
 
+public class Machine
+{
+    public int Id { get; set; }
+    public required string Code { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    /// <summary>The line that stands still while the machine is worked on.</summary>
+    public int LineId { get; set; }
+    public ProductionLine? Line { get; set; }
+    public string Maker { get; set; } = "";
+    public string SerialNumber { get; set; } = "";
+    public bool Active { get; set; } = true;
+}
+
+/// <summary>Work that comes back: every so many days, after so many running hours, or whichever comes first.</summary>
+public class MaintenancePlan
+{
+    public int Id { get; set; }
+    public int MachineId { get; set; }
+    public Machine? Machine { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    public int EveryDays { get; set; }
+    public decimal EveryHours { get; set; }
+    /// <summary>How long the line stands still.</summary>
+    public decimal Hours { get; set; }
+    public DateOnly FirstDue { get; set; }
+    public DateOnly? LastDone { get; set; }
+    public bool Active { get; set; } = true;
+}
+
+public enum MaintenanceStatus { Open, Done, Cancelled }
+
+/// <summary>One repair or one planned maintenance.</summary>
+public class MaintenanceJob
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    public int MachineId { get; set; }
+    public Machine? Machine { get; set; }
+    public int? PlanId { get; set; }
+    public bool Breakdown { get; set; }
+    public required string Description { get; set; }
+    public DateOnly Date { get; set; }
+    /// <summary>Expected hours the line stands still.</summary>
+    public decimal Hours { get; set; }
+    public MaintenanceStatus Status { get; set; }
+    public DateOnly? DoneOn { get; set; }
+    public string DoneBy { get; set; } = "";
+    public decimal ActualHours { get; set; }
+    public string Note { get; set; } = "";
+    /// <summary>An outside technician, for example.</summary>
+    public decimal ServiceCostTry { get; set; }
+    /// <summary>Spare parts from our stock, at that day's cost.</summary>
+    public decimal PartsCostTry { get; set; }
+    public required string CreatedBy { get; set; }
+    public uint Version { get; set; }
+    public List<MaintenancePart> Parts { get; set; } = [];
+}
+
+public class MaintenancePart { public int Id { get; set; } public int MaintenanceJobId { get; set; } public int ItemId { get; set; } public decimal Quantity { get; set; } }
+
 public class Holiday { public DateOnly Date { get; set; } public required string Name { get; set; } }
 public class WorkingSaturday { public DateOnly Date { get; set; } }
 

@@ -591,6 +591,43 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
     }
 
     [Fact]
+    public async Task A_breakdown_closes_the_line_until_it_is_repaired_with_parts_from_stock()
+    {
+        var service = await server.SignIn("maintenance");
+        var admin = await server.SignIn("admin");
+        var state = await Get(service, "/maintenance");
+        var booth = Find(state.GetProperty("machines"), "code", "MC-04");
+        async Task<decimal> Open(DateOnly day) => (await Get(service, "/plan")).GetProperty("plan").GetProperty("capacity").EnumerateArray().Single(c => c.GetProperty("lineId").GetInt32() == booth.GetProperty("lineId").GetInt32())
+            .GetProperty("days").EnumerateArray().Single(d => d.GetProperty("date").GetString() == $"{day:yyyy-MM-dd}").GetProperty("availableHours").GetDecimal();
+        Assert.Equal(8, await Open(ErpServer.Today));
+        Assert.Equal(4, await Open(new DateOnly(2027, 1, 18))); // the filter change is due on Saturday the 16th, so it goes on Monday
+
+        object Broken(decimal hours) => new { machineId = Id(booth), planId = (int?)null, breakdown = true, description = "Isıtıcı", date = ErpServer.Today, hours };
+        // Standing still for ten weeks would make customers wait; the preview says so and saves nothing.
+        var impact = await Post(service, "/maintenance/preview", new { machineId = Id(booth), date = ErpServer.Today, hours = 400 });
+        Assert.NotEmpty(impact.GetProperty("orders").EnumerateArray());
+        Assert.Equal(8, await Open(ErpServer.Today));
+
+        var job = await Post(service, "/maintenance/jobs", Broken(10));
+        Assert.Equal((0, 6), (await Open(ErpServer.Today), await Open(ErpServer.Today.AddDays(1))));
+        var saddles = await OnHand(admin, "SADDLE");
+        Assert.Equal("parts_short", await Problem(await service.PostAsJsonAsync($"/api/maintenance/jobs/{Id(job)}/finish", new { hours = 9, note = "", serviceCostTry = 100, parts = new[] { new { itemId = await ItemId(admin, "SADDLE"), quantity = 5000 } } })));
+        await Post(service, $"/maintenance/jobs/{Id(job)}/finish", new { hours = 9, note = "", serviceCostTry = 100, parts = new[] { new { itemId = await ItemId(admin, "SADDLE"), quantity = 2 } } });
+        Assert.Equal((saddles - 2, 8), (await OnHand(admin, "SADDLE"), await Open(ErpServer.Today)));
+        Assert.Equal(100 + 2 * 340, Find((await Get(admin, "/maintenance")).GetProperty("jobs"), "number", job.GetProperty("number").GetString()!).GetProperty("costTry").GetDecimal());
+
+        // Regular maintenance starts a new interval when it is done, and only one can be open.
+        var filter = Find(state.GetProperty("plans"), "nameEn", "Filter change");
+        var day = (await Get(service, $"/maintenance/plans/{Id(filter)}/best-day")).GetProperty("date").GetString();
+        object Planned() => new { machineId = Id(booth), planId = Id(filter), breakdown = false, description = "Filtre", date = day, hours = 4 };
+        var planned = await Post(service, "/maintenance/jobs", Planned());
+        Assert.Equal("maintenance_open", await Problem(await service.PostAsJsonAsync("/api/maintenance/jobs", Planned())));
+        await Post(service, $"/maintenance/jobs/{Id(planned)}/finish", new { hours = 4, note = "", serviceCostTry = 0, parts = Array.Empty<object>() });
+        Assert.Equal($"{ErpServer.Today.AddDays(30):yyyy-MM-dd}", Find((await Get(service, "/maintenance")).GetProperty("plans"), "nameEn", "Filter change").GetProperty("nextDue").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("sales")).PostAsJsonAsync("/api/maintenance/jobs", Broken(1))).StatusCode);
+    }
+
+    [Fact]
     public async Task Every_change_and_sign_in_is_logged_and_nobody_can_edit_the_log()
     {
         var planning = await server.SignIn("planning");

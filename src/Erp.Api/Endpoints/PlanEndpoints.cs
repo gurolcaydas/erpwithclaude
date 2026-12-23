@@ -84,7 +84,7 @@ public static class PlanEndpoints
     }
 
     /// <summary>Only what changed. Planned jobs are matched by item and order, because their numbers belong to one plan run.</summary>
-    private static object Impact(Plan before, Plan after)
+    public static object Impact(Plan before, Plan after)
     {
         static Dictionary<(string, string), (DateOnly Start, DateOnly Finish)> Jobs(Plan p) => p.Jobs
             .SelectMany(j => j.Pegs.Where(x => x.OrderNumber is not null).Select(x => (Key: (j.ItemCode, x.OrderNumber!), j.Start, j.Finish)))

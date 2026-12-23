@@ -122,3 +122,13 @@ export interface CustomerReturn {
 }
 export interface TraceNode { lotId: Id | null; number: string; supplierNumber: string; itemId: Id | null; source: string; party: string; date: string | null; quantity: number | null; next: TraceNode[] }
 export interface Found { kind: 'lot' | 'item' | 'job' | 'shipment' | 'order' | 'inspection'; id: Id; number: string; itemId: Id; quantity: number; open?: boolean }
+export interface Machine { id: Id; code: string; name: string; nameEn: string; lineId: Id; maker: string; serialNumber: string; active: boolean }
+export interface MaintenancePlan { id: Id; machineId: Id; name: string; nameEn: string; everyDays: number; everyHours: number; hours: number; firstDue: string; lastDone: string | null; active: boolean; runHours: number; nextDue: string | null }
+export interface MaintenanceJob {
+  id: Id; number: string; machineId: Id; planId: Id | null; breakdown: boolean; description: string; date: string; hours: number; status: 'Open' | 'Done' | 'Cancelled'; doneOn: string | null; doneBy: string; actualHours: number; note: string; createdBy: string
+  costTry: number | null; parts: { itemId: Id; quantity: number }[]
+}
+export interface MaintenanceState {
+  machines: Machine[]; plans: MaintenancePlan[]; jobs: MaintenanceJob[]; year: { breakdowns: number; breakdownHours: number; plannedHours: number; costTry: number | null }
+  work: { machineId: Id; lineId: Id; jobId: Id | null; planId: Id | null; name: string; nameEn: string; date: string; hours: number }[]
+}

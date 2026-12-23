@@ -52,6 +52,21 @@ public class PlannerTests
     }
 
     [Fact]
+    public void Maintenance_takes_hours_from_the_line_and_moves_the_job()
+    {
+        // 12 hours from Friday: 8 on Friday, the weekend is closed, 4 on Monday.
+        var none = new HashSet<DateOnly>();
+        var blocked = Downtime.Block(new Dictionary<DateOnly, decimal> { [new(2027, 1, 12)] = 0 }, 8, none, none, [new(1, new(2027, 1, 8), 12)]);
+        Assert.Equal([new(new(2027, 1, 8), 0), new(new(2027, 1, 11), 4), new(new(2027, 1, 12), 0)], blocked.OrderBy(x => x.Key));
+
+        // Without maintenance the bikes start on Fri 26 Feb. With that day lost they start a day earlier.
+        var data = Data() with { WorkCenters = [new(1, "WC", "Assembly", [new Line(1, "L1", 8, Downtime.Block(new Dictionary<DateOnly, decimal>(), 8, none, none, [new(1, new(2027, 2, 26), 8)]))])] };
+        var plan = Planner.Run(data, Today);
+        Assert.Equal(new DateOnly(2027, 2, 25), plan.Jobs.Single(j => j.ItemId == Bike).Start);
+        Assert.Equal(0, plan.Orders.Single().DaysLate);
+    }
+
+    [Fact]
     public void Sub_parts_can_be_sold_on_their_own()
     {
         var plan = Planner.Run(Data() with { Orders = [Order(1, "SO-1", Wheel, 4, new(2027, 3, 1))] }, Today);

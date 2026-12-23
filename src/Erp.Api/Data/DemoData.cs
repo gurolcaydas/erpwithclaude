@@ -20,7 +20,7 @@ public static class DemoData
         const string by = "Demo";
 
         foreach (var (role, name) in new[] { (Role.Admin, "Demo Yönetici"), (Role.Planning, "Demo Planlama"), (Role.Production, "Demo Üretim"), (Role.SupplyChain, "Demo Tedarik"),
-                     (Role.Sales, "Demo Satış"), (Role.Warehouse, "Demo Depo"), (Role.Finance, "Demo Finans"), (Role.Quality, "Demo Kalite") })
+                     (Role.Sales, "Demo Satış"), (Role.Warehouse, "Demo Depo"), (Role.Finance, "Demo Finans"), (Role.Quality, "Demo Kalite"), (Role.Maintenance, "Demo Bakım") })
         {
             var user = new AppUser { Email = $"{role.ToString().ToLowerInvariant()}@demo.local", Name = name, Role = role };
             user.PasswordHash = hasher.HashPassword(user, password);
@@ -257,6 +257,7 @@ public static class DemoData
         db.AddRange(part, halfSteel, advance);
 
         await db.SaveChangesAsync();
+        await Machines();
         await History();
 
         // One price that runs out soon, to show the warning.
@@ -265,6 +266,29 @@ public static class DemoData
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         db.LogChanges = true;
+
+        async Task Machines()
+        {
+            int LineOf(string code) => db.Lines.Local.Single(l => l.Code == code).Id;
+            Machine Place(string code, string tr, string en, string line) { var m = new Machine { Code = code, Name = tr, NameEn = en, LineId = LineOf(line), Maker = "Örnek Makine", SerialNumber = $"SN-{code}" }; db.Add(m); return m; }
+            var truing = Place("MC-01", "Jant ayar tezgâhı", "Wheel truing stand", "WHEEL-1");
+            var welder = Place("MC-02", "Kaynak robotu", "Welding robot", "WELD-1");
+            Place("MC-03", "Kaynak makinesi", "Welding machine", "WELD-2");
+            var booth = Place("MC-04", "Boya kabini fırını", "Paint booth oven", "PAINT-1");
+            MaintenancePlan Repeat(Machine m, string tr, string en, int days, decimal runHours, decimal hours, int due, int? last) =>
+                new() { Machine = m, Name = tr, NameEn = en, EveryDays = days, EveryHours = runHours, Hours = hours, FirstDue = today.AddDays(due), LastDone = last is { } l ? today.AddDays(l) : null };
+            var filters = Repeat(booth, "Filtre değişimi", "Filter change", 30, 0, 4, 12, -18);
+            db.AddRange(filters, Repeat(booth, "Yıllık fırın bakımı", "Yearly oven service", 365, 0, 16, 43, null), Repeat(welder, "Robot kalibrasyonu", "Robot calibration", 90, 400, 6, 25, -65), Repeat(truing, "Yağlama ve ayar", "Lubrication and adjustment", 60, 0, 2, 5, -55));
+            await db.SaveChangesAsync();
+            async Task Done(Machine m, MaintenancePlan? plan, string what, int days, decimal hours, decimal cost) => db.Add(new MaintenanceJob
+            {
+                Number = $"MW-{await db.NextNumber("maintenance_no")}", MachineId = m.Id, PlanId = plan?.Id, Breakdown = plan is null, Description = what, Date = today.AddDays(days), Hours = hours, ActualHours = hours, Status = MaintenanceStatus.Done,
+                DoneOn = today.AddDays(days), DoneBy = by, ServiceCostTry = cost, CreatedBy = by,
+            });
+            await Done(booth, null, "Isıtıcı arızası", -71, 9, 14500);
+            await Done(welder, null, "Tel sürücü sıkıştı", -34, 3, 2800);
+            await Done(booth, filters, "Filtre değişimi", -18, 4, 3200);
+        }
 
         // Half a year of finished work, so that the reports have something to show. It leaves today's stock alone.
         async Task History()

@@ -174,7 +174,7 @@ function MoveShipment({ shipment, onClose, onDone }: { shipment: Shipment; onClo
   )
 }
 
-function ImpactView({ impact }: { impact: Impact }) {
+export function ImpactView({ impact }: { impact: Impact }) {
   const { t, date, money, can } = useApp()
   const costs = can('ViewCosts')
   if (!impact.orders.length && !impact.jobs.length) return <p>{t('impact.none')}</p>

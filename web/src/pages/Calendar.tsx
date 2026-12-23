@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
-import type { CapacityDay, CapacityLoad, CapacityWeek, PlanResponse } from '../types'
+import type { CapacityDay, CapacityLoad, CapacityWeek, MaintenanceState, PlanResponse } from '../types'
 import { ItemName, Loading, RecordForm, Table, useAction } from '../ui'
 import { pegText } from './Supply'
 
@@ -15,6 +15,7 @@ export function CalendarPage() {
   const { t, meta, named, month, weekday, num, can, date, reloadMeta } = useApp()
   const plan = useData<PlanResponse>('/plan')
   const holidays = useData<{ date: string; name: string }[]>('/calendar/holidays')
+  const maintenance = useData<MaintenanceState>('/maintenance')
   const [chosen, setChosen] = useState<number>()
   const [offset, setOffset] = useState(0)
   const [changing, setChanging] = useState<{ date: string; hours: number; note: string; changed: boolean }>()
@@ -30,6 +31,7 @@ export function CalendarPage() {
   const today = new Date(meta.today + 'T00:00')
   const first = new Date(today.getFullYear(), today.getMonth() + offset, 1)
   const cells = Array.from({ length: 42 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), 1 - ((first.getDay() + 6) % 7) + i)).filter((_, i, all) => all[Math.floor(i / 7) * 7].getMonth() === first.getMonth() || all[Math.floor(i / 7) * 7 + 6].getMonth() === first.getMonth())
+  const work = (day: string) => maintenance.data?.work.filter(w => w.lineId === capacity.lineId && w.date === day) ?? []
   const busy = capacity.weeks.filter(w => w.advice !== 'Fits')
   const jobs = plan.data.plan.jobs.flatMap(j => j.stages.filter(s => s.lineId === capacity.lineId).map(s => ({ ...j, ...s }))).sort((a, b) => a.from.localeCompare(b.from))
   const edit = can('EditCalendar')
@@ -58,10 +60,11 @@ export function CalendarPage() {
           const isSaturday = d.getDay() === 6 && key >= meta.today && !holiday && !exception
           return (
             <div key={key} className={`day ${outside ? 'outside' : closed ? 'closed' : shade(x)}`} title={c?.working ? `${date(key)}: ${num(c.plannedHours, 1)} / ${num(c.availableHours, 1)} ${t('hours')}` : holiday ?? date(key)}>
-              {edit && !outside && c ? <button className="date" aria-label={`${t('calendar.changeDay')}: ${date(key)}`} onClick={() => setChanging({ date: key, hours: exception?.hours ?? c.availableHours, note: exception?.note ?? '', changed: !!exception })}>{d.getDate()}</button> : <span>{d.getDate()}</span>}
+              {edit && !outside && c ? <button className="date" aria-label={`${t('calendar.changeDay')}: ${date(key)}`} onClick={() => setChanging({ date: key, hours: exception?.hours ?? (work(key).length ? (line?.hoursPerDay ?? 0) : c.availableHours), note: exception?.note ?? '', changed: !!exception })}>{d.getDate()}</button> : <span>{d.getDate()}</span>}
               {!outside && <>
                 {exception && <small>{exception.note || t('calendar.special')} ({num(exception.hours)} {t('hours')})</small>}
-                {holiday ? <small>{holiday}</small> : closed ? !exception && <small>{t('calendar.off')}</small> : c && x > 0 && <strong>%{num(x * 100, 0)}{x > 1.0001 && <small>{t('calendar.over')}</small>}</strong>}
+                {work(key).map((w, i) => <a key={i} className="service" href="#/maintenance">{t('nav.maintenance')}: {named(w)} ({num(w.hours, 1)} {t('hours')})</a>)}
+                {holiday ? <small>{holiday}</small> : closed ? !exception && !work(key).length && <small>{t('calendar.off')}</small> : c && x > 0 && <strong>%{num(x * 100, 0)}{x > 1.0001 && <small>{t('calendar.over')}</small>}</strong>}
                 {isSaturday && c && edit && <button disabled={action.busy} onClick={() => saturday(key, closed)}>{t(closed ? 'calendar.workSaturday' : 'calendar.cancelSaturday')}</button>}</>}
             </div>
           )

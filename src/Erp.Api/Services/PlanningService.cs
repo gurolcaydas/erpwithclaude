@@ -16,8 +16,12 @@ public class PlanningService(ErpDb db, TimeProvider clock)
 
     public async Task<Plan> Plan(Scenario? scenario = null) => Planner.Run(await Load(), Today, scenario);
 
-    public async Task<PlanningData> Load()
+    /// <param name="work">Maintenance to count instead of what is on record, for a what-if.</param>
+    public async Task<PlanningData> Load(IReadOnlyList<ExpectedWork>? work = null)
     {
+        var downtime = (work ?? await MaintenanceWork.Load(db, Today)).Select(w => w.Downtime).ToLookup(d => d.LineId);
+        var holidays = await db.Holidays.Select(h => h.Date).ToHashSetAsync();
+        var saturdays = await db.WorkingSaturdays.Select(s => s.Date).ToHashSetAsync();
         var parts = await db.SupplierParts.AsNoTracking().Where(p => p.Preferred).Include(p => p.Supplier!.Routes).Include(p => p.Prices).ToListAsync();
         var overhead = await db.Settings.Select(s => s.OverheadPct).SingleAsync();
         return new PlanningData(
@@ -27,7 +31,8 @@ public class PlanningService(ErpDb db, TimeProvider clock)
             await db.RoutingSteps.Select(r => new RoutingStep(r.ItemId, r.Sequence, r.Name, r.WorkCenterId, r.SetupHours, r.RunHoursPerUnit, r.SubcontractPriceTry, r.SubcontractDays)).ToListAsync(),
             (await db.WorkCenters.AsNoTracking().Include(w => w.Lines.Where(l => l.Active)).ThenInclude(l => l.Shifts).ThenInclude(s => s.Shift).Include(w => w.Lines.Where(l => l.Active)).ThenInclude(l => l.Days)
                 .AsSplitQuery().OrderBy(w => w.Id).ToListAsync()).Select(w => new WorkCenter(w.Id, w.Code, w.Name,
-                    w.Lines.Where(l => l.HoursPerDay > 0).OrderBy(l => l.Code).Select(l => new Line(l.Id, l.Code, l.HoursPerDay, l.Days.ToDictionary(d => d.Date, d => d.Hours))).ToList())).ToList(),
+                    w.Lines.Where(l => l.HoursPerDay > 0).OrderBy(l => l.Code).Select(l => new Line(l.Id, l.Code, l.HoursPerDay,
+                        Downtime.Block(l.Days.ToDictionary(d => d.Date, d => d.Hours), l.HoursPerDay, holidays, saturdays, downtime[l.Id]))).ToList())).ToList(),
             await Rates(),
             parts.ToDictionary(p => p.ItemId, p => Option(p, p.Supplier!.Routes.Single(r => r.Id == p.PreferredRouteId))),
             await db.ExchangeRates.Select(r => new ExchangeRate(r.Currency, r.RateToTry, r.ValidFrom, r.ValidTo)).ToListAsync(),
@@ -37,8 +42,7 @@ public class PlanningService(ErpDb db, TimeProvider clock)
             await db.Orders.Where(o => o.DeliveredOn == null && o.CancelledOn == null).Select(o => new OrderDemand(o.Id, o.Number, o.Customer!.Name, o.ItemId, o.Quantity, o.UnitPrice, o.Currency,
                 o.RequestedDate, o.PromisedDate, o.DeliveryDays, o.PenaltyPctPerDay, o.PenaltyCapPct,
                 new DeliveryCharges(o.Terms, o.Currency, o.OriginCharges, o.Freight, o.Insurance, o.ImportDutyPct, o.ImportFees))).ToListAsync(),
-            await db.Holidays.Select(h => h.Date).ToHashSetAsync(),
-            await db.WorkingSaturdays.Select(s => s.Date).ToHashSetAsync(),
+            holidays, saturdays,
             overhead);
     }
 
