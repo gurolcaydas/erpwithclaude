@@ -1,4 +1,6 @@
 # For trying the software on one computer. It runs over plain http and must not be put on the internet like this.
+# The fixed name keeps your data when the folder is renamed or downloaded again.
+name: erpwithclaude
 services:
   db:
     image: postgres:16-alpine
@@ -19,6 +21,6 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Erp: Host=db;Database=erp;Username=erp;Password=${DB_PASSWORD}
       Demo__Password: ${DEMO_PASSWORD:?Copy .env.example to .env first}
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:${ERP_PORT:-8080}:8080"]
 volumes:
   data:
