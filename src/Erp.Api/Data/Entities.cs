@@ -287,7 +287,24 @@ public class Customer
     public string EDespatchAlias { get; set; } = "";
     /// <summary>Days the customer normally has to pay an invoice.</summary>
     public int PaymentDays { get; set; } = 30;
+    /// <summary>New quotes and orders start in this currency.</summary>
+    public string Currency { get; set; } = "TRY";
     public bool Active { get; set; } = true;
+}
+
+/// <summary>What we ask for one stock unit. Without a customer it is the general price list. An item can have a price in several currencies.</summary>
+public class SalesPrice
+{
+    public int Id { get; set; }
+    public int ItemId { get; set; }
+    public ItemRow? Item { get; set; }
+    public int? CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public decimal MinQuantity { get; set; }
+    public decimal Price { get; set; }
+    public required string Currency { get; set; }
+    public DateOnly ValidFrom { get; set; }
+    public DateOnly? ValidTo { get; set; }
 }
 
 public class CustomerOrder

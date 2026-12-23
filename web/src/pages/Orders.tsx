@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
+import { PriceHint } from '../prices'
 import { LotPicker } from '../scan'
 import { allTerms, type Charge, type Item, type Lot, type Order, type OrderPlan, type PlanResponse, type Terms } from '../types'
 import { CostLines, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Table, type FieldSpec } from '../ui'
@@ -111,6 +112,12 @@ function OrderForm({ order, onClose, onDone }: { order?: Order; onClose: () => v
   const sale = useSaleFields()
   const products = useProducts()
   const [o, set] = useState(order ? { ...order, unitPrice: order.unitPrice ?? 0, promisedDate: order.promisedDate as string | null } : emptyOrder)
+  const [typed, setTyped] = useState(!!order)
+  const change = (next: typeof emptyOrder) => {
+    if (next.unitPrice !== o.unitPrice) setTyped(true)
+    // A customer has a usual currency, but an agreed order keeps its own.
+    set(!order && next.customerId !== o.customerId ? { ...o, ...next, currency: meta.customers.find(c => c.id === next.customerId)?.currency ?? next.currency } : { ...o, ...next })
+  }
   const fields: FieldSpec<typeof emptyOrder>[] = [
     { key: 'customerId', label: t('customer'), options: sale.customers(o.customerId) }, { key: 'itemId', label: t('product'), options: products(o.itemId) },
     { key: 'quantity', label: t('quantity'), type: 'number', hint: order && t('orders.lowerHint') }, { key: 'unitPrice', label: t('orders.unitPrice'), type: 'number' }, { key: 'currency', label: t('currency'), options: sale.currencies },
@@ -121,7 +128,8 @@ function OrderForm({ order, onClose, onDone }: { order?: Order; onClose: () => v
   return (
     <Dialog title={order?.number ?? t('orders.new')} onClose={onClose}>
       <Form submit={t('save')} onSubmit={async () => { await (order ? call('PUT', `/orders/${order.id}`, o) : call('POST', '/orders', o)); onDone() }}>
-        <Fields value={o} set={set} fields={fields} />
+        <Fields value={o} set={change} fields={fields} />
+        <div className="full"><PriceHint itemId={o.itemId} customerId={o.customerId} quantity={o.quantity} currency={o.currency} price={o.unitPrice} typed={typed} onPrice={unitPrice => set(x => ({ ...x, unitPrice }))} /></div>
         <fieldset><legend>{t('orders.exportCosts')}</legend><p className="muted">{t('orders.exportHint')}</p>
           <div className="fields"><Fields value={o} set={v => set(v as typeof o)} fields={sale.costs as FieldSpec<typeof emptyOrder>[]} /></div></fieldset>
       </Form>

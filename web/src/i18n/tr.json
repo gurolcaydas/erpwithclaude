@@ -162,5 +162,8 @@
   "reports.suppliersHint": "Zamanında: ilk onaylanan tarihe göre.", "reports.shipments": "Sevkiyat", "reports.daysLate": "Ortalama gecikme (gün)", "reports.bought": "Alım (TRY)", "reports.notChecked": "Kontrol yok", "reports.quality": "Kalite",
   "reports.returned": "Müşterilerden geri gelen: {m} üründen {n}.", "reports.checked": "Kontrol edilen", "reports.production": "Üretim saatleri", "reports.jobs": "{n} iş emri bitti, {m} tanesi zamanında.", "reports.plannedHours": "Planlanan saat", "reports.difference": "Fark",
   "reports.excel": "Excel için indir",
-  "supply.finished": "Biten satın almalar ({n})"
+  "supply.finished": "Biten satın almalar ({n})",
+  "prices.title": "Satış fiyatları", "prices.new": "Fiyat ekle", "prices.hint": "Müşteriye özel fiyat genel listeden önce gelir. Teklif veya siparişin para biriminde fiyat yoksa bugünkü kurla çevrilir.", "prices.for": "Kime", "prices.everyone": "Tüm müşteriler", "prices.valid": "Geçerlilik",
+  "prices.showOld": "Eski fiyatları da göster", "prices.own": "Müşteri fiyatı", "prices.general": "Liste fiyatı", "prices.use": "Kullan", "prices.missing": "Fiyat listesinde yok.", "customer.currency": "Para birimi",
+  "entity.SalesPrice": "Satış fiyatı"
 }

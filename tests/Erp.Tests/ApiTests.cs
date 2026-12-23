@@ -569,6 +569,28 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
     }
 
     [Fact]
+    public async Task A_customers_own_price_goes_first_and_other_currencies_are_converted()
+    {
+        var sales = await server.SignIn("sales");
+        var (city, cargo) = (await ItemId(sales, "BIKE-CITY"), await ItemId(sales, "BIKE-CARGO"));
+        var customers = await Get(sales, "/customers");
+        var (german, shop) = (Id(Find(customers, "name", "Beispiel Radhaus GmbH")), Id(Find(customers, "name", "Örnek Bisiklet Mağazası")));
+        async Task<(decimal Price, bool Own)?> Price(int item, int customer, int quantity, string currency) =>
+            (await Get(sales, $"/sales-prices/find?itemId={item}&customerId={customer}&quantity={quantity}&currency={currency}")).GetProperty("found") is { ValueKind: JsonValueKind.Object } f ? (f.GetProperty("price").GetDecimal(), f.GetProperty("own").GetBoolean()) : null;
+
+        Assert.Equal((290, false), await Price(city, german, 10, "EUR"));
+        Assert.Equal((285, true), await Price(city, german, 50, "EUR"));
+        Assert.Equal((290, false), await Price(city, shop, 50, "EUR"));
+        Assert.Equal((285 * 52, true), await Price(city, german, 60, "TRY")); // the agreement holds in lira too
+        Assert.Equal((Math.Round(440m * 52 / 45, 2), false), await Price(cargo, shop, 1, "USD") is { } usd ? (usd.Price, usd.Own) : default);
+        Assert.Null(await Price(await ItemId(sales, "SADDLE"), shop, 1, "TRY"));
+
+        await Post(sales, "/sales-prices", new { itemId = cargo, customerId = shop, minQuantity = 0, price = 470, currency = "USD", validFrom = ErpServer.Today, lastDay = ErpServer.Today.AddDays(30) });
+        Assert.Equal((470, true), await Price(cargo, shop, 1, "USD"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("warehouse")).GetAsync("/api/sales-prices")).StatusCode);
+    }
+
+    [Fact]
     public async Task Every_change_and_sign_in_is_logged_and_nobody_can_edit_the_log()
     {
         var planning = await server.SignIn("planning");

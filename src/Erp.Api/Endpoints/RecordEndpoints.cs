@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Erp.Api.Endpoints;
 
 public record CustomerInput(string Name, string TaxNumber, string TaxOffice, string Street, string District, string City, string PostalCode, string Country, string CountryCode, string Email,
-    bool EInvoiceUser, string EInvoiceAlias, string EDespatchAlias, bool Active, int PaymentDays = 30);
+    bool EInvoiceUser, string EInvoiceAlias, string EDespatchAlias, bool Active, int PaymentDays = 30, string Currency = "TRY");
 public record SupplierInput(string Code, string Name, string City, string Country, string Email, bool Active, int PaymentDays = 30);
 public record RouteInput(TransportMode Mode, Incoterm Terms, int TransitDays, int CustomsDays, string Currency, decimal OriginCharges, decimal FreightPerKg, decimal ForwardingFee, decimal InsurancePct, decimal CustomsFeeTry);
 public record EmployeeInput(string Code, string Name, int DepartmentId, bool Active);
@@ -61,7 +61,8 @@ public static class RecordEndpoints
             if (tax != "" && await db.Customers.AnyAsync(x => x.Id != c.Id && x.TaxNumber == tax && x.CountryCode == code)) throw new RuleException("tax_number_taken");
             (c.Name, c.TaxNumber, c.TaxOffice, c.Street, c.District, c.City) = (r.Name.Trim(), tax, r.TaxOffice.Trim(), r.Street.Trim(), r.District.Trim(), r.City.Trim());
             (c.PostalCode, c.Country, c.CountryCode, c.Email, c.Active) = (r.PostalCode.Trim(), r.Country.Trim(), code, r.Email.Trim(), r.Active);
-            c.PaymentDays = r.PaymentDays;
+            await OrderEndpoints.CheckCurrency(db, r.Currency);
+            (c.PaymentDays, c.Currency) = (r.PaymentDays, r.Currency);
             (c.EInvoiceUser, c.EInvoiceAlias, c.EDespatchAlias) = (code == "TR" && r.EInvoiceUser, r.EInvoiceAlias.Trim(), r.EDespatchAlias.Trim());
         }
     }

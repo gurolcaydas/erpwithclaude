@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
+import { SalesPrices } from '../prices'
 import type { BomNode, Card, Item, Lot, Step, SupplierPart } from '../types'
 import { addDays, CostLines, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Picture, RecordForm, Table, useAction } from '../ui'
 import { Checks } from './Quality'
@@ -91,6 +92,7 @@ function ItemCard({ id }: { id: number }) {
           </dl>{action.problem}</div>
       </div>
       {item.type === 'Make' ? <><BomSection id={id} /><Steps id={id} steps={data.steps} onChange={reload} /></> : <Suppliers id={id} parts={data.suppliers} onChange={reload} />}
+      {can('ViewCosts') && <SalesPrices itemId={id} />}
       {(item.inspect || data.checks.length > 0) && <Checks itemId={id} checks={data.checks} onChange={reload} />}
       {data.usedIn.length > 0 && <><h2>{t('items.usedIn')}</h2><Table head={[t('product'), '#' + t('items.perParent')]}>{data.usedIn.map(u => <tr key={u.parentId}><td><ItemName id={u.parentId} /></td><td className="n">{num(u.quantity)} {unit(item.stockUnit)}</td></tr>)}</Table></>}
       <h2>{t('items.history')}</h2>

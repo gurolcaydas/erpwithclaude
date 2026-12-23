@@ -162,5 +162,8 @@
   "reports.suppliersHint": "On time is measured against the first confirmed date.", "reports.shipments": "Shipments", "reports.daysLate": "Average delay (days)", "reports.bought": "Bought (TRY)", "reports.notChecked": "Not checked", "reports.quality": "Quality",
   "reports.returned": "Returned by customers: {n} of {m} pieces.", "reports.checked": "Checked", "reports.production": "Production hours", "reports.jobs": "{n} jobs finished, {m} of them on time.", "reports.plannedHours": "Planned hours", "reports.difference": "Difference",
   "reports.excel": "Download for Excel",
-  "supply.finished": "Finished purchases ({n})"
+  "supply.finished": "Finished purchases ({n})",
+  "prices.title": "Sales prices", "prices.new": "Add a price", "prices.hint": "A customer's own price goes before the general list. If there is no price in the currency of the quote or order, it is converted at today's rate.", "prices.for": "For", "prices.everyone": "All customers", "prices.valid": "Valid",
+  "prices.showOld": "Show old prices too", "prices.own": "Customer price", "prices.general": "List price", "prices.use": "Use it", "prices.missing": "Not on the price list.", "customer.currency": "Usual currency",
+  "entity.SalesPrice": "Sales price"
 }

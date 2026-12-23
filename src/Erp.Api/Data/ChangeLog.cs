@@ -83,7 +83,7 @@ public partial class ErpDb
     }
 
     private static string? Name(EntityEntry e) => new[] { "Number", "Code", "Reference", "Email", "Name", "CompanyName", "SupplierItemCode", "Currency", "Date" }
-        .Select(n => e.Metadata.FindProperty(n)).Where(p => p is not null && !(e.Entity is StockMovement or TimeEntry or SupplierPrice or PurchaseOrderLine or OrderCancellation or CancellationCharge or Data.EmployeePay))
+        .Select(n => e.Metadata.FindProperty(n)).Where(p => p is not null && !(e.Entity is StockMovement or TimeEntry or SupplierPrice or SalesPrice or PurchaseOrderLine or OrderCancellation or CancellationCharge or Data.EmployeePay))
         .Select(p => Plain(e.CurrentValues[p!])).FirstOrDefault(v => !string.IsNullOrEmpty(v));
 
     private static string? Plain(object? v) => v switch

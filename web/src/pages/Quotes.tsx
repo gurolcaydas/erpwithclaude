@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
+import { PriceHint } from '../prices'
 import type { Quote, QuoteBody } from '../types'
 import { addDays, Confirm, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Table, useAction, type FieldSpec } from '../ui'
 import { useProducts, useSaleFields } from './Orders'
@@ -55,6 +56,7 @@ function QuoteForm({ quote, onClose, onDone }: { quote: QuoteBody & { id?: numbe
   const sale = useSaleFields()
   const products = useProducts()
   const [q, setQuote] = useState<QuoteBody>(quote)
+  const [typed, setTyped] = useState(() => quote.lines.map(l => l.unitPrice > 0))
   const [margin, setMargin] = useState(25)
   const [price, setPrice] = useState<Price>()
   const action = useAction()
@@ -65,6 +67,7 @@ function QuoteForm({ quote, onClose, onDone }: { quote: QuoteBody & { id?: numbe
   const useSuggested = () => action.run(async () => {
     const body = { ...q, lines: q.lines.map((l, i) => ({ ...l, unitPrice: price!.lines[i].suggestedPrice })) }
     setQuote(body)
+    setTyped(body.lines.map(() => true))
     setPrice(await calculate(body))
   })
   const fields: FieldSpec<QuoteBody>[] = [
@@ -75,16 +78,17 @@ function QuoteForm({ quote, onClose, onDone }: { quote: QuoteBody & { id?: numbe
   return (
     <Dialog wide title={quote.number ?? t('quotes.new')} onClose={onClose}>
       <Form submit={t('save')} onSubmit={async () => { await (quote.id ? call('PUT', `/quotes/${quote.id}`, q) : call('POST', '/quotes', q)); onDone() }}>
-        <Fields value={q} set={set} fields={fields} />
+        <Fields value={q} set={v => set(v.customerId === q.customerId ? v : { ...v, currency: meta.customers.find(c => c.id === v.customerId)?.currency ?? v.currency })} fields={fields} />
         <div className="full">
           <Table head={[t('product'), '#' + t('quantity'), `#${t('orders.unitPrice')} (${q.currency})`, ...(price ? ['#' + t('quotes.unitCost'), '#' + t('quotes.suggested'), '#' + t('orders.margin')] : []), '']}>
             {q.lines.map((l, i) => (
               <tr key={i} className="entry"><td><select required aria-label={t('product')} value={l.itemId || ''} onChange={e => line(i, { itemId: Number(e.target.value) })}><option value="" />{products(l.itemId).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></td>
-                <td className="n"><NumberInput label={t('quantity')} value={l.quantity} onChange={quantity => line(i, { quantity })} /></td><td className="n"><NumberInput label={t('orders.unitPrice')} value={l.unitPrice} onChange={unitPrice => line(i, { unitPrice })} /></td>
+                <td className="n"><NumberInput label={t('quantity')} value={l.quantity} onChange={quantity => line(i, { quantity })} /></td><td className="n"><NumberInput label={t('orders.unitPrice')} value={l.unitPrice} onChange={unitPrice => { setTyped(typed.map((x, n) => x || n === i)); line(i, { unitPrice }) }} />
+                  <PriceHint itemId={l.itemId} customerId={q.customerId} quantity={l.quantity} currency={q.currency} price={l.unitPrice} typed={typed[i]} onPrice={unitPrice => { setQuote(x => ({ ...x, lines: x.lines.map((y, n) => (n === i ? { ...y, unitPrice } : y)) })); setPrice(undefined) }} /></td>
                 {price && <><td className="n">{num(price.lines[i].unitCost)}</td><td className="n"><b>{num(price.lines[i].suggestedPrice)}</b></td><td className={'n' + ((price.lines[i].marginPct ?? 0) < 0 ? ' late' : '')}>{price.lines[i].marginPct === null ? '–' : `%${num(price.lines[i].marginPct!, 1)}`}</td></>}
-                <td>{q.lines.length > 1 && <button type="button" onClick={() => set({ ...q, lines: q.lines.filter((_, n) => n !== i) })}>{t('remove')}</button>}</td></tr>))}
+                <td>{q.lines.length > 1 && <button type="button" onClick={() => { setTyped(typed.filter((_, n) => n !== i)); set({ ...q, lines: q.lines.filter((_, n) => n !== i) }) }}>{t('remove')}</button>}</td></tr>))}
           </Table>
-          <div className="title spaced"><button type="button" onClick={() => set({ ...q, lines: [...q.lines, { itemId: 0, quantity: 10, unitPrice: 0 }] })}>{t('quotes.addLine')}</button>
+          <div className="title spaced"><button type="button" onClick={() => { setTyped([...typed, false]); set({ ...q, lines: [...q.lines, { itemId: 0, quantity: 10, unitPrice: 0 }] }) }}>{t('quotes.addLine')}</button>
             {can('ViewCosts') && <span className="inline"><Field label={t('quotes.target')}><NumberInput value={margin} max={99} onChange={n => { setMargin(n); setPrice(undefined) }} /></Field>
               <button type="button" disabled={!ready || action.busy} onClick={() => action.run(async () => setPrice(await calculate(q)))}>{t('quotes.calculate')}</button>
               {price && <button type="button" disabled={action.busy} onClick={useSuggested}>{t('quotes.useSuggested')}</button>}</span>}</div>

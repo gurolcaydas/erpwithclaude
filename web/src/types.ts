@@ -11,8 +11,10 @@ export interface Shift { id: Id; name: string; nameEn: string; start: string; en
 export interface Employee { id: Id; code: string; name: string; departmentId: Id; active: boolean }
 export interface Route { id: Id; mode: Mode; terms: Terms; transitDays: number; customsDays: number; currency: string; originCharges: number; freightPerKg: number; forwardingFee: number; insurancePct: number; customsFeeTry: number }
 export interface Supplier { id: Id; code: string; name: string; city: string; country: string; email: string; active: boolean; paymentDays: number; routes: Route[] }
-export interface CustomerRef { id: Id; code: string; name: string; country: string; countryCode: string; active: boolean; paymentDays: number }
-export interface Meta { today: string; departments: Department[]; workCenters: WorkCenter[]; employees: Employee[]; suppliers: Supplier[]; customers: CustomerRef[]; shifts: Shift[]; units: string[]; currencies: string[]; company: string }
+export interface CustomerRef { id: Id; code: string; name: string; country: string; countryCode: string; active: boolean; paymentDays: number; currency: string }
+/** Without a customer it is the general list. */
+export interface SalesPrice { id: Id; itemId: Id; customerId: Id | null; customer: string | null; minQuantity: number; price: number; currency: string; validFrom: string; validTo: string | null }
+export interface Meta { today: string; departments: Department[]; workCenters: WorkCenter[]; employees: Employee[]; suppliers: Supplier[]; customers: CustomerRef[]; shifts: Shift[]; units: string[]; currencies: string[]; rates: Record<string, number>; company: string }
 export interface Item {
   id: Id; code: string; name: string; nameEn: string; type: 'Make' | 'Buy'; departmentId: Id | null; stockUnit: string; wholeUnits: boolean
   purchaseUnit: string; purchaseToStock: number; safetyStock: number; hasPicture: boolean; onHand: number

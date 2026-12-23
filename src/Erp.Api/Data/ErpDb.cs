@@ -21,6 +21,7 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
     public DbSet<Shipment> Shipments => Set<Shipment>();
     public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<SalesPrice> SalesPrices => Set<SalesPrice>();
     public DbSet<Quote> Quotes => Set<Quote>();
     public DbSet<OrderCancellation> Cancellations => Set<OrderCancellation>();
     public DbSet<Despatch> Despatches => Set<Despatch>();
@@ -87,6 +88,8 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
         m.Entity<Shipment>().HasIndex(x => x.Reference).IsUnique();
         m.Entity<Shipment>().Property(x => x.Version).IsRowVersion();
         m.Entity<Customer>().HasIndex(x => x.Code).IsUnique();
+        m.Entity<Customer>().Property(x => x.Currency).HasDefaultValue("TRY");
+        m.Entity<SalesPrice>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
         m.Entity<Quote>().HasIndex(x => x.Number).IsUnique();
         m.Entity<Quote>().Property(x => x.Version).IsRowVersion();
         m.Entity<Quote>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);

@@ -62,6 +62,7 @@ api.MapProducts();
 api.MapPlan();
 api.MapOrders();
 api.MapQuotes();
+api.MapPrices();
 api.MapEDocuments();
 api.MapMoney();
 api.MapStock();

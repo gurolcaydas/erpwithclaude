@@ -219,6 +219,9 @@ public static class DemoData
             await db.SaveChangesAsync();
             return order;
         }
+        (german.Currency, british.Currency) = ("EUR", "EUR");
+        SalesPrice Asked(ItemRow item, decimal price, string currency, decimal from = 0, Customer? customer = null) => new() { ItemId = item.Id, Price = price, Currency = currency, MinQuantity = from, CustomerId = customer?.Id, ValidFrom = start };
+        db.AddRange(Asked(city, 14200, "TRY"), Asked(city, 13500, "TRY", 50), Asked(city, 290, "EUR"), Asked(city, 335, "USD"), Asked(city, 285, "EUR", 50, german), Asked(cargo, 21500, "TRY"), Asked(cargo, 440, "EUR"), Asked(wheelF, 1950, "TRY"), Asked(wheelR, 2100, "TRY"));
         await Order(shop, wheelR, 24, 2100, "TRY", 16, 1);
         var second = await Order(council, city, 50, 13500, "TRY", 53, 2);
         var third = await Order(logistics, cargo, 20, 21500, "TRY", 60, 2);

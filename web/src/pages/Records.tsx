@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp, type Text } from '../app'
 import { allTerms, type Customer, type Department, type Employee, type Line, type Route, type Shift, type Supplier, type WorkCenter } from '../types'
+import { SalesPrices } from '../prices'
 import { Loading, RecordForm, Table, useAction, type FieldSpec } from '../ui'
 
 const tabs: { key: string; label: Text; needs: string[]; page: () => React.ReactNode }[] = [
   { key: 'customers', label: 'records.customers', needs: ['ManageCustomers'], page: Customers },
+  { key: 'prices', label: 'prices.title', needs: ['ManageSalesPrices'], page: () => <SalesPrices /> },
   { key: 'suppliers', label: 'records.suppliers', needs: ['ManageSuppliers'], page: Suppliers },
   { key: 'factory', label: 'records.factory', needs: ['EditCalendar'], page: Factory },
   { key: 'shifts', label: 'records.shifts', needs: ['EditCalendar'], page: Shifts },
@@ -45,14 +47,14 @@ function Off({ active }: { active: boolean }) {
 }
 
 function Customers() {
-  const { t, reloadMeta } = useApp()
+  const { t, meta, reloadMeta } = useApp()
   const { data, error, reload } = useData<Customer[]>('/customers')
   const e = useEditor<Omit<Customer, 'id' | 'code'> & { id?: number }>(() => { reload(); reloadMeta() })
   if (!data) return <Loading error={error} />
   const turkish = (c: { countryCode: string }) => c.countryCode.toUpperCase() === 'TR'
   return (
     <>
-      <Heading text={t('records.customers')} add={t('customer.new')} onAdd={() => e.edit({ name: '', taxNumber: '', taxOffice: '', street: '', district: '', city: '', postalCode: '', country: 'Türkiye', countryCode: 'TR', email: '', eInvoiceUser: false, eInvoiceAlias: '', eDespatchAlias: '', paymentDays: 30, active: true })} />
+      <Heading text={t('records.customers')} add={t('customer.new')} onAdd={() => e.edit({ name: '', taxNumber: '', taxOffice: '', street: '', district: '', city: '', postalCode: '', country: 'Türkiye', countryCode: 'TR', email: '', eInvoiceUser: false, eInvoiceAlias: '', eDespatchAlias: '', paymentDays: 30, currency: 'TRY', active: true })} />
       <Table head={[t('customer'), t('customer.tax'), t('customer.address'), t('customer.invoiceType'), '']}>
         {data.map(c => <tr key={c.id}><td><b>{c.name}</b><small>{c.code} · {c.email}</small><Off active={c.active} /></td><td>{c.taxNumber}<small>{c.taxOffice}</small></td>
           <td>{c.street}<small>{[`${c.postalCode} ${c.district}`.trim(), c.city, c.country].filter(Boolean).join(', ')}</small></td>
@@ -65,7 +67,7 @@ function Customers() {
           { key: 'taxNumber', label: t('customer.taxNumber'), optional: true }, { key: 'taxOffice', label: t('customer.taxOffice'), optional: true },
           { key: 'street', label: t('customer.street'), optional: true }, { key: 'district', label: t('customer.district'), optional: true }, { key: 'city', label: t('city'), optional: true }, { key: 'postalCode', label: t('customer.postalCode'), optional: true },
           { key: 'email', label: t('email'), type: 'email', optional: true },
-          { key: 'paymentDays', label: t('records.paymentDays'), type: 'number', step: 1, max: 365 }, 
+          { key: 'paymentDays', label: t('records.paymentDays'), type: 'number', step: 1, max: 365 }, { key: 'currency', label: t('customer.currency'), options: ['TRY', ...meta.currencies].map(c => [c, c]) },
           { key: 'eInvoiceUser', label: t('customer.eInvoiceUser'), type: 'check', when: turkish },
           { key: 'eInvoiceAlias', label: t('customer.invoiceAlias'), optional: true, when: v => turkish(v) && v.eInvoiceUser }, { key: 'eDespatchAlias', label: t('customer.despatchAlias'), optional: true, when: turkish },
           { key: 'active', label: t('active'), type: 'check' }]} />}
