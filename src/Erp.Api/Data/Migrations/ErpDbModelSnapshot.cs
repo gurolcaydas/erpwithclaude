@@ -22,7 +22,13 @@ namespace Erp.Api.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence<int>("inspection_no")
+                .StartsAt(1001L);
+
             modelBuilder.HasSequence<int>("job_no")
+                .StartsAt(1001L);
+
+            modelBuilder.HasSequence<int>("lot_no")
                 .StartsAt(1001L);
 
             modelBuilder.HasSequence<int>("order_no")
@@ -35,6 +41,9 @@ namespace Erp.Api.Data.Migrations
                 .StartsAt(1001L);
 
             modelBuilder.HasSequence<int>("quote_no")
+                .StartsAt(1001L);
+
+            modelBuilder.HasSequence<int>("return_no")
                 .StartsAt(1001L);
 
             modelBuilder.Entity("Erp.Api.Data.AppUser", b =>
@@ -468,6 +477,61 @@ namespace Erp.Api.Data.Migrations
                     b.ToTable("Orders");
                 });
 
+            modelBuilder.Entity("Erp.Api.Data.CustomerReturn", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("CustomerDocument")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("PaymentId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("PaymentId");
+
+                    b.ToTable("Returns");
+                });
+
             modelBuilder.Entity("Erp.Api.Data.Department", b =>
                 {
                     b.Property<int>("Id")
@@ -738,6 +802,143 @@ namespace Erp.Api.Data.Migrations
                     b.ToTable("Holidays");
                 });
 
+            modelBuilder.Entity("Erp.Api.Data.Inspection", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("CreatedOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DoneBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly?>("DoneOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("PurchaseOrderLineId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Rejected")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("PurchaseOrderLineId");
+
+                    b.ToTable("Inspections");
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.InspectionLot", b =>
+                {
+                    b.Property<int>("InspectionId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LotId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal>("Rejected")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.HasKey("InspectionId", "LotId");
+
+                    b.HasIndex("LotId");
+
+                    b.ToTable("InspectionLot");
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.InspectionResult", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("InspectionId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("Max")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal?>("Measured")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal?>("Min")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Ok")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InspectionId");
+
+                    b.ToTable("InspectionResult");
+                });
+
             modelBuilder.Entity("Erp.Api.Data.Invoice", b =>
                 {
                     b.Property<int>("Id")
@@ -856,6 +1057,10 @@ namespace Erp.Api.Data.Migrations
                     b.Property<bool>("Active")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("Barcode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasColumnType("text");
@@ -869,6 +1074,9 @@ namespace Erp.Api.Data.Migrations
 
                     b.Property<int>("InboundDays")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("Inspect")
+                        .HasColumnType("boolean");
 
                     b.Property<decimal>("JobLotSize")
                         .HasPrecision(18, 4)
@@ -895,6 +1103,10 @@ namespace Erp.Api.Data.Migrations
                         .HasColumnType("numeric(18,4)");
 
                     b.Property<string>("StockUnit")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Tracking")
                         .IsRequired()
                         .HasColumnType("text");
 
@@ -1090,6 +1302,44 @@ namespace Erp.Api.Data.Migrations
                     b.HasIndex("ShiftId");
 
                     b.ToTable("LineShift");
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.Lot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly>("CreatedOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SupplierNumber")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("Source");
+
+                    b.ToTable("Lots");
                 });
 
             modelBuilder.Entity("Erp.Api.Data.OrderCancellation", b =>
@@ -1361,6 +1611,47 @@ namespace Erp.Api.Data.Migrations
                     b.HasIndex("PurchaseOrderId");
 
                     b.ToTable("PurchaseOrderLine");
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.QualityCheck", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("Max")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal?>("Min")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId");
+
+                    b.ToTable("QualityChecks");
                 });
 
             modelBuilder.Entity("Erp.Api.Data.Quote", b =>
@@ -1739,6 +2030,9 @@ namespace Erp.Api.Data.Migrations
                     b.Property<int>("ItemId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("LotId")
+                        .HasColumnType("integer");
+
                     b.Property<decimal>("Quantity")
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)");
@@ -1754,6 +2048,10 @@ namespace Erp.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ItemId");
+
+                    b.HasIndex("LotId");
+
+                    b.HasIndex("Reference");
 
                     b.ToTable("StockMovements");
                 });
@@ -2158,6 +2456,22 @@ namespace Erp.Api.Data.Migrations
                     b.Navigation("Item");
                 });
 
+            modelBuilder.Entity("Erp.Api.Data.CustomerReturn", b =>
+                {
+                    b.HasOne("Erp.Api.Data.CustomerOrder", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Erp.Api.Data.Payment", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Order");
+                });
+
             modelBuilder.Entity("Erp.Api.Data.Despatch", b =>
                 {
                     b.HasOne("Erp.Api.Data.CustomerOrder", "Order")
@@ -2192,6 +2506,46 @@ namespace Erp.Api.Data.Migrations
                     b.HasOne("Erp.Api.Data.Shipment", null)
                         .WithMany("Changes")
                         .HasForeignKey("ShipmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.Inspection", b =>
+                {
+                    b.HasOne("Erp.Api.Data.ItemRow", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Erp.Api.Data.PurchaseOrderLine", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseOrderLineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.InspectionLot", b =>
+                {
+                    b.HasOne("Erp.Api.Data.Inspection", null)
+                        .WithMany("Lots")
+                        .HasForeignKey("InspectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Erp.Api.Data.Lot", "Lot")
+                        .WithMany()
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Lot");
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.InspectionResult", b =>
+                {
+                    b.HasOne("Erp.Api.Data.Inspection", null)
+                        .WithMany("Results")
+                        .HasForeignKey("InspectionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -2292,6 +2646,17 @@ namespace Erp.Api.Data.Migrations
                     b.Navigation("Shift");
                 });
 
+            modelBuilder.Entity("Erp.Api.Data.Lot", b =>
+                {
+                    b.HasOne("Erp.Api.Data.ItemRow", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+                });
+
             modelBuilder.Entity("Erp.Api.Data.OrderCancellation", b =>
                 {
                     b.HasOne("Erp.Api.Data.CustomerOrder", "Order")
@@ -2378,6 +2743,15 @@ namespace Erp.Api.Data.Migrations
                     b.Navigation("PurchaseOrder");
                 });
 
+            modelBuilder.Entity("Erp.Api.Data.QualityCheck", b =>
+                {
+                    b.HasOne("Erp.Api.Data.ItemRow", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Erp.Api.Data.Quote", b =>
                 {
                     b.HasOne("Erp.Api.Data.Customer", "Customer")
@@ -2438,6 +2812,11 @@ namespace Erp.Api.Data.Migrations
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Erp.Api.Data.Lot", null)
+                        .WithMany()
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Erp.Api.Data.SupplierPart", b =>
@@ -2525,6 +2904,13 @@ namespace Erp.Api.Data.Migrations
                         .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Erp.Api.Data.Inspection", b =>
+                {
+                    b.Navigation("Lots");
+
+                    b.Navigation("Results");
                 });
 
             modelBuilder.Entity("Erp.Api.Data.ItemRow", b =>

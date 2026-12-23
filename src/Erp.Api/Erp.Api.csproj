@@ -16,6 +16,7 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <!-- Last MIT release. 6.5 and later ask for a paid licence key. -->
     <PackageReference Include="PDFsharp-MigraDoc" Version="[6.2.4]" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>
 
   <PropertyGroup>

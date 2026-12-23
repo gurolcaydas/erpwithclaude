@@ -47,7 +47,7 @@ function ChangeList() {
   const time = useTime()
   if (!data) return <Loading error={error} />
   const name = (e: string) => dynamic('entity.' + e)
-  const lists: Record<string, string[]> = { Status: ['doc.', 'quotes.', 'jobs.status.'], Kind: ['doc.kind.'], Mode: ['mode.'], Role: ['role.'], Reason: ['reason.'], Type: ['items.type.'] }
+  const lists: Record<string, string[]> = { Status: ['doc.', 'quotes.', 'jobs.status.'], Kind: ['doc.kind.'], Mode: ['mode.'], Role: ['role.'], Reason: ['reason.'], Type: ['items.type.'], Tracking: ['items.tracking.'], Action: ['quality.action.'], Source: ['quality.source.'], Method: ['money.method.'] }
   const value = (v: string | null, field: string) => {
     if (!v) return '–'
     if (v === 'True' || v === 'False') return t(v === 'True' ? 'yes' : 'no')

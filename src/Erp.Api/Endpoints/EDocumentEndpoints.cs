@@ -11,17 +11,17 @@ public static class EDocumentEndpoints
     public static void MapEDocuments(this IEndpointRouteBuilder app)
     {
         // Leaves the stock and gets its e-İrsaliye in one step, so goods never go out without a document.
-        app.MapPost("/orders/{id:int}/deliver", async (int id, DespatchInput r, ErpDb db, PlanningService planning, EDocumentService documents, ClaimsPrincipal user) =>
+        app.MapPost("/orders/{id:int}/deliver", async (int id, DespatchInput r, ErpDb db, PlanningService planning, StockService stock, EDocumentService documents, ClaimsPrincipal user) =>
         {
             await using var tx = await db.Database.BeginTransactionAsync();
             await db.LockStock();
             var order = await Order(id, db);
             if (order.DeliveredOn is not null) throw new RuleException("order_delivered");
             if (order.CancelledOn is not null) throw new RuleException("order_cancelled");
-            if (await planning.StockOf(order.ItemId) < order.Quantity) throw new RuleException("stock_short");
             var despatch = await documents.WriteDespatch(order, r, user.DisplayName());
             order.DeliveredOn = planning.Today;
-            db.Add(new StockMovement { ItemId = order.ItemId, Quantity = -order.Quantity, Reason = "delivery", Reference = order.Number, CreatedBy = user.DisplayName(), At = planning.Now });
+            await stock.CheckChosen(r.Lots, [order.ItemId]);
+            if (!await stock.Take(order.ItemId, order.Quantity, "delivery", order.Number, user.DisplayName(), r.Lots)) throw new RuleException("stock_short");
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             return new { despatch.Id, despatch.Number };
@@ -97,7 +97,7 @@ public static class EDocumentEndpoints
         group.MapPost("/refresh", async (int id, ErpDb db, EDocumentService documents, CancellationToken cancel) => await documents.Refresh(await Find(id, db), cancel));
 
         // Only before sending. The number stays used, so the series has no gap.
-        group.MapPost("/cancel", async (int id, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
+        group.MapPost("/cancel", async (int id, ErpDb db, StockService stock, ClaimsPrincipal user) =>
         {
             await using var tx = await db.Database.BeginTransactionAsync();
             await db.LockStock();
@@ -108,9 +108,10 @@ public static class EDocumentEndpoints
             if (doc is Despatch)
             {
                 if (await db.Invoices.AnyAsync(i => i.OrderId == doc.OrderId && i.CancellationId == null && i.Status != EDocumentStatus.Cancelled)) throw new RuleException("already_invoiced");
+                if (await db.Returns.AnyAsync(x => x.OrderId == doc.OrderId)) throw new RuleException("already_returned");
                 var order = doc.Order!;
                 order.DeliveredOn = null;
-                db.Add(new StockMovement { ItemId = order.ItemId, Quantity = order.Quantity, Reason = "delivery_cancelled", Reference = order.Number, CreatedBy = user.DisplayName(), At = planning.Now });
+                await stock.TakeBack(order, user.DisplayName());
             }
             doc.Status = EDocumentStatus.Cancelled;
             await db.SaveChangesAsync();

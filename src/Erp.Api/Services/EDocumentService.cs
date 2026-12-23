@@ -9,7 +9,7 @@ public record DeliveryAddress(string Street, string District, string City, strin
 
 /// <param name="LeavesAt">Local time in Türkiye.</param>
 /// <param name="DeliverTo">Null means the customer's address. For an export: the port or customs office in Türkiye.</param>
-public record DespatchInput(DateTime LeavesAt, string CarrierName, string CarrierTaxNumber, string DriverFirstName, string DriverLastName, string DriverId, string Plate, DeliveryAddress? DeliverTo);
+public record DespatchInput(DateTime LeavesAt, string CarrierName, string CarrierTaxNumber, string DriverFirstName, string DriverLastName, string DriverId, string Plate, DeliveryAddress? DeliverTo, List<int>? Lots = null);
 public record InvoiceInput(decimal ExchangeRate, DateOnly? DueDate, TransportMode Mode, string Note);
 
 /// <summary>Writes the official documents and hands them to the integrator. Callers run it inside a transaction.</summary>

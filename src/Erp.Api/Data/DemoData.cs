@@ -20,7 +20,7 @@ public static class DemoData
         const string by = "Demo";
 
         foreach (var (role, name) in new[] { (Role.Admin, "Demo Yönetici"), (Role.Planning, "Demo Planlama"), (Role.Production, "Demo Üretim"), (Role.SupplyChain, "Demo Tedarik"),
-                     (Role.Sales, "Demo Satış"), (Role.Warehouse, "Demo Depo"), (Role.Finance, "Demo Finans") })
+                     (Role.Sales, "Demo Satış"), (Role.Warehouse, "Demo Depo"), (Role.Finance, "Demo Finans"), (Role.Quality, "Demo Kalite") })
         {
             var user = new AppUser { Email = $"{role.ToString().ToLowerInvariant()}@demo.local", Name = name, Role = role };
             user.PasswordHash = hasher.HashPassword(user, password);
@@ -153,7 +153,21 @@ public static class DemoData
             Sells(bursa, box, "KSA-1", 10, 5, 0, 0, "TRY", true, (0, 3200)));
 
         foreach (var (item, quantity) in new[] { (wheelF, 25m), (wheelR, 20m), (frameP, 5m), (rim, 40m), (hubF, 260m), (hubR, 30m), (spoke, 3000m), (tyre, 60m), (tube, 80m), (steel, 60m), (shell, 40m), (drive, 60m), (brake, 25m), (saddle, 30m), (bar, 20m) })
-            db.Add(new StockMovement { ItemId = item.Id, Quantity = quantity, Reason = "opening", CreatedBy = by, At = planning.Now });
+        {
+            // Bikes have serial numbers. Hubs and drivetrains come in batches and are checked before use.
+            var lot = item == hubF || item == hubR || item == drive ? new Lot { ItemId = item.Id, Number = $"L{await db.NextNumber("lot_no")}", SupplierNumber = $"SH26-{item.Id:000}", Source = "Açılış", CreatedOn = today } : null;
+            if (lot is not null) { db.Add(lot); await db.SaveChangesAsync(); }
+            db.Add(new StockMovement { ItemId = item.Id, Quantity = quantity, LotId = lot?.Id, Reason = "opening", CreatedBy = by, At = planning.Now });
+        }
+        foreach (var item in new[] { hubF, hubR, drive }) (item.Tracking, item.Inspect) = (Tracking.Lot, true);
+        foreach (var item in new[] { city, cargo }) item.Tracking = Tracking.Serial;
+        city.Inspect = true;
+        foreach (var hub in new[] { hubF, hubR })
+            db.AddRange(new QualityCheck { ItemId = hub.Id, Sequence = 10, Name = "Flanş çapı", NameEn = "Flange diameter", Unit = "mm", Min = 44.8m, Max = 45.2m },
+                new QualityCheck { ItemId = hub.Id, Sequence = 20, Name = "Yüzeyde çizik yok", NameEn = "No scratches on the surface" });
+        db.AddRange(new QualityCheck { ItemId = drive.Id, Sequence = 10, Name = "Dişlide hasar yok", NameEn = "No damage on the teeth" },
+            new QualityCheck { ItemId = city.Id, Sequence = 10, Name = "Fren testi", NameEn = "Brake test" }, new QualityCheck { ItemId = city.Id, Sequence = 20, Name = "Vites ayarı", NameEn = "Gear adjustment" },
+            new QualityCheck { ItemId = city.Id, Sequence = 30, Name = "Krank sıkma torku", NameEn = "Crank torque", Unit = "Nm", Min = 35, Max = 45 });
 
         async Task Ordered(Supplier s, int ordered, int eta, params (ItemRow Item, string Code, decimal Quantity, decimal Price)[] lines)
         {
@@ -166,6 +180,17 @@ public static class DemoData
         }
         await Ordered(shanghai, -29, 26, (hubR, "SH-RH36", 100, 9.5m));
         await Ordered(shanghai, -27, 28, (drive, "SH-DT7", 100, 31m));
+
+        // Arrived yesterday and still waiting for its quality check.
+        await Ordered(shanghai, -46, -1, (hubF, "SH-FH32", 100, 5.2m));
+        await db.SaveChangesAsync();
+        var arrived = await db.Shipments.Include(s => s.Line).SingleAsync(s => s.Line!.ItemId == hubF.Id);
+        (arrived.ReceivedQuantity, arrived.ArrivedOn) = (100, today.AddDays(-1));
+        db.Add(new Inspection
+        {
+            Number = $"QC-{await db.NextNumber("inspection_no")}", ItemId = hubF.Id, Source = InspectionSource.Receipt, Reference = arrived.Reference, PurchaseOrderLineId = arrived.PurchaseOrderLineId, Quantity = 100, CreatedOn = today.AddDays(-1),
+            Lots = [new() { Quantity = 100, Lot = new() { ItemId = hubF.Id, Number = $"L{await db.NextNumber("lot_no")}", SupplierNumber = "SH26-1187", Source = arrived.Reference, CreatedOn = today.AddDays(-1) } }],
+        });
 
         Customer Buyer(string name, string tax, string street, string district, string town, string post, string country, string code, bool eInvoice = false) => new()
         {
@@ -199,7 +224,7 @@ public static class DemoData
         var third = await Order(logistics, cargo, 20, 21500, "TRY", 60, 2);
         var fourth = await Order(german, city, 60, 285, "EUR", 92, 8, Incoterm.DAP, 250, 1400, 60);
         await Order(british, city, 40, 262, "EUR", 113, 3, Incoterm.FOB, 320, 1900, 80, 14, 300);
-        foreach (var line in await db.Set<PurchaseOrderLine>().Include(l => l.Orders).ToListAsync())
+        foreach (var line in await db.Set<PurchaseOrderLine>().Include(l => l.Orders).Where(l => l.ItemId != hubF.Id).ToListAsync())
         {
             line.BoughtFor = $"{second.Number}, {third.Number}, {fourth.Number}";
             line.Orders = [new() { OrderId = second.Id, Quantity = 50 }, new() { OrderId = third.Id, Quantity = 20 }, new() { OrderId = fourth.Id, Quantity = 30 }];

@@ -119,7 +119,7 @@ public class DocumentBuilder(ErpDb db, PlanningService planning)
         string Money(decimal n) => l.Number(n, "#,0.00");
         string Kind(string k) => k switch
         {
-            "Invoice" => l.T("Fatura", "Invoice"), "Bill" => l.T("Borç kaydı", "Bill"), "Payment" => l.T("Ödeme", "Payment"), "Refund" => l.T("İade ödemesi", "Refund"), _ => l.T("Kur çevrimi", "Conversion"),
+            "Invoice" => l.T("Fatura", "Invoice"), "Bill" => l.T("Borç kaydı", "Bill"), "Payment" => l.T("Ödeme", "Payment"), "Refund" => l.T("İade ödemesi", "Refund"), "Credit" => l.T("İade faturası", "Return invoice"), _ => l.T("Kur çevrimi", "Conversion"),
         };
         var tables = book.Lines.Where(x => x.CustomerId == customerId && x.SupplierId == supplierId).GroupBy(x => x.Currency).OrderBy(g => g.Key).Select(g =>
         {

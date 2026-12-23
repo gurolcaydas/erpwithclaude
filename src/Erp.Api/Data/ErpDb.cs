@@ -27,6 +27,10 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<Bill> Bills => Set<Bill>();
     public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<Lot> Lots => Set<Lot>();
+    public DbSet<QualityCheck> QualityChecks => Set<QualityCheck>();
+    public DbSet<Inspection> Inspections => Set<Inspection>();
+    public DbSet<CustomerReturn> Returns => Set<CustomerReturn>();
     public DbSet<ChangeEntry> Changes => Set<ChangeEntry>();
     public DbSet<SignInEntry> SignIns => Set<SignInEntry>();
     public DbSet<CustomerOrder> Orders => Set<CustomerOrder>();
@@ -47,7 +51,7 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
 
     protected override void OnModelCreating(ModelBuilder m)
     {
-        foreach (var name in (string[])["order_no", "job_no", "purchase_no", "quote_no", "payment_no"]) m.HasSequence<int>(name).StartsAt(1001);
+        foreach (var name in (string[])["order_no", "job_no", "purchase_no", "quote_no", "payment_no", "lot_no", "inspection_no", "return_no"]) m.HasSequence<int>(name).StartsAt(1001);
         m.Entity<Department>().HasIndex(x => x.Code).IsUnique();
         m.Entity<AppUser>().HasIndex(x => x.Email).IsUnique();
         m.Entity<ItemRow>().HasIndex(x => x.Code).IsUnique();
@@ -134,6 +138,22 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
         m.Entity<TimeEntry>().HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<TimeEntry>().HasOne<WorkCenterRow>().WithMany().HasForeignKey(x => x.WorkCenterId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<StockMovement>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<StockMovement>().HasOne<Lot>().WithMany().HasForeignKey(x => x.LotId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<StockMovement>().HasIndex(x => x.Reference);
+        m.Entity<Lot>().HasIndex(x => x.Number).IsUnique();
+        m.Entity<Lot>().HasIndex(x => x.Source);
+        m.Entity<Lot>().HasOne(x => x.Item).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<QualityCheck>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ItemId);
+        m.Entity<Inspection>().HasIndex(x => x.Number).IsUnique();
+        m.Entity<Inspection>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Inspection>().HasOne<PurchaseOrderLine>().WithMany().HasForeignKey(x => x.PurchaseOrderLineId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Inspection>().Property(x => x.Version).IsRowVersion();
+        m.Entity<InspectionLot>().HasKey(x => new { x.InspectionId, x.LotId });
+        m.Entity<InspectionLot>().HasOne(x => x.Lot).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<CustomerReturn>().HasIndex(x => x.Number).IsUnique();
+        m.Entity<CustomerReturn>().HasOne(x => x.Order).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<CustomerReturn>().HasOne<Payment>().WithMany().HasForeignKey(x => x.PaymentId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<CustomerReturn>().Property(x => x.Version).IsRowVersion();
         m.Entity<Holiday>().HasKey(x => x.Date);
         m.Entity<WorkingSaturday>().HasKey(x => x.Date);
         foreach (var fk in m.Model.GetEntityTypes().SelectMany(t => t.GetForeignKeys()).Where(f => f.PrincipalEntityType.ClrType == typeof(ItemRow)))
@@ -153,7 +173,7 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
     }
 
     /// <summary>Lets one payment be settled at a time, so an invoice is not paid twice. Held until the transaction ends.</summary>
-    public Task LockMoney() => Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(2)");
+    public Task LockMoney() => Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(3)");
 
     /// <summary>Lets one stock change happen at a time, so two people cannot use the same parts. Held until the transaction ends.</summary>
     public Task LockStock() => Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(1)");

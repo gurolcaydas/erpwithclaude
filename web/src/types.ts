@@ -17,6 +17,7 @@ export interface Item {
   id: Id; code: string; name: string; nameEn: string; type: 'Make' | 'Buy'; departmentId: Id | null; stockUnit: string; wholeUnits: boolean
   purchaseUnit: string; purchaseToStock: number; safetyStock: number; hasPicture: boolean; onHand: number
   weightKg: number; inboundDays: number; jobLotSize: number; vatPct: number; customsCode: string; active: boolean
+  tracking: 'None' | 'Lot' | 'Serial'; inspect: boolean; barcode: string; onHold: number
 }
 
 export interface Cost { material: number; freight: number; duty: number; fees: number; labour: number; machine: number; subcontract: number; overhead: number; total: number }
@@ -46,7 +47,8 @@ export interface BomNode { bomLineId: Id | null; itemId: Id; code: string; name:
 export interface PriceTier { id: Id; minQuantity: number; price: number; currency: string; validFrom: string; validTo: string | null }
 export interface SupplierPart { id: Id; supplierId: Id; supplierItemCode: string; leadTimeDays: number; minOrderQty: number; lotSize: number; dutyPct: number; importVatPct: number; preferred: boolean; preferredRouteId: Id; prices: PriceTier[] | null }
 export interface Card {
-  movements: { quantity: number; reason: string; reference: string; createdBy: string; at: string }[]
+  checks: QualityCheck[]
+  movements: { lot: string | null; quantity: number; reason: string; reference: string; createdBy: string; at: string }[]
   steps: Step[]
   usedIn: { parentId: Id; quantity: number }[]
   suppliers: SupplierPart[]
@@ -105,3 +107,16 @@ export interface MoneyState {
   forecast: { weekStart: string; in: number; out: number }[]
   toBill: { purchaseOrderId: Id; number: string; supplierId: Id; supplier: string; paymentDays: number; currency: string; net: number }[]
 }
+export interface Lot { id: Id; number: string; supplierNumber: string; itemId: Id; source: string; createdOn: string; onHand: number; onHold: boolean }
+export interface QualityCheck { id: Id; sequence: number; name: string; nameEn: string; unit: string; min: number | null; max: number | null }
+export interface Inspection {
+  id: Id; number: string; itemId: Id; source: 'Receipt' | 'Job' | 'Return'; reference: string; quantity: number; rejected: number; action: 'Scrap' | 'ReturnToSupplier' | null; note: string; createdOn: string; doneOn: string | null; doneBy: string
+  lots: { lotId: Id; number: string; supplierNumber: string; quantity: number; rejected: number }[]
+  results: (Omit<QualityCheck, 'sequence'> & { measured: number | null; ok: boolean })[]; checks: QualityCheck[]
+}
+export interface CustomerReturn {
+  id: Id; number: string; order: string; customer: string; itemId: Id; quantity: number; reason: string; customerDocument: string; date: string; createdBy: string; credited: boolean
+  check: { number: string; doneOn: string | null; rejected: number; note: string } | null; credit: { number: string; amount: number; currency: string } | null; invoice: { number: string; currency: string; share: number } | null
+}
+export interface TraceNode { lotId: Id | null; number: string; supplierNumber: string; itemId: Id | null; source: string; party: string; date: string | null; quantity: number | null; next: TraceNode[] }
+export interface Found { kind: 'lot' | 'item' | 'job' | 'shipment' | 'order' | 'inspection'; id: Id; number: string; itemId: Id; quantity: number; open?: boolean }

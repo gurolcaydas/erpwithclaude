@@ -11,6 +11,8 @@ public record BillInput(string Number, int? CustomerId, int? SupplierId, int? Pu
 public record UseInput(string Kind, int Id, decimal Amount, decimal Taken);
 public record PaymentInput(bool Incoming, int? CustomerId, int? SupplierId, DateOnly Date, decimal Amount, string Currency, PaymentMethod Method, string Reference, string Note, List<UseInput> Uses);
 public record PaymentCancel(string Reason);
+/// <param name="Reference">The number of the return invoice the customer wrote.</param>
+public record ReturnCredit(decimal Amount, DateOnly Date, string Reference);
 
 /// <summary>What customers owe us and what we owe suppliers. It keeps records and never moves money.</summary>
 public static class MoneyEndpoints
@@ -47,6 +49,7 @@ public static class MoneyEndpoints
             }
             var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
             var received = await db.PurchaseOrders.AsNoTracking().Include(p => p.Supplier).Include(p => p.Lines).ThenInclude(l => l.Shipments).AsSplitQuery().ToListAsync();
+            var sentBack = await db.Inspections.Where(i => i.PurchaseOrderLineId != null && i.Action == RejectAction.ReturnToSupplier).GroupBy(i => i.PurchaseOrderLineId!.Value).Select(x => new { x.Key, Quantity = x.Sum(i => i.Rejected) }).ToDictionaryAsync(x => x.Key, x => x.Quantity);
             var billed = book.Documents.Where(d => d.PurchaseOrderId is not null).GroupBy(d => (d.PurchaseOrderId!.Value, d.Currency)).ToDictionary(x => x.Key, x => x.Sum(d => d.Net));
             return new
             {
@@ -65,11 +68,11 @@ public static class MoneyEndpoints
                     return new { WeekStart = from, In = Sum(due.Where(d => d.CustomerId is not null)), Out = Sum(due.Where(d => d.SupplierId is not null)) };
                 }),
                 Rates = rates, MissingRates = open.Select(d => d.Currency).Distinct().Where(c => !rates.ContainsKey(c)),
-                // Goods that arrived, less what the supplier has billed for them.
+                // Goods that arrived and were not sent back, less what the supplier has billed for them.
                 ToBill = received.SelectMany(p => p.Lines.GroupBy(l => l.Currency).Select(x => new
                 {
                     PurchaseOrderId = p.Id, p.Number, p.SupplierId, Supplier = p.Supplier!.Name, p.Supplier.PaymentDays, Currency = x.Key,
-                    Net = Math.Round(x.Sum(l => l.Shipments.Sum(s => s.ReceivedQuantity) * l.UnitPrice), 2) - billed.GetValueOrDefault((p.Id, x.Key)),
+                    Net = Math.Round(x.Sum(l => (l.Shipments.Sum(s => s.ReceivedQuantity) - sentBack.GetValueOrDefault(l.Id)) * l.UnitPrice), 2) - billed.GetValueOrDefault((p.Id, x.Key)),
                 })).Where(x => x.Net > 0),
             };
         });
@@ -120,6 +123,30 @@ public static class MoneyEndpoints
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             return new { payment.Id, payment.Number };
+        });
+
+        // Lowers what the customer owes for goods that came back: first on the order's own invoice, the rest stays as an advance.
+        g.MapPost("/returns/{id:int}/credit", async (int id, ReturnCredit r, ErpDb db, MoneyService money, PlanningService planning, ClaimsPrincipal user) =>
+        {
+            await using var tx = await Begin(db);
+            var back = await db.Returns.Include(x => x.Order).SingleOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException();
+            if (back.PaymentId is not null && await db.Payments.AnyAsync(p => p.Id == back.PaymentId && p.CancelledOn == null)) throw new RuleException("already_credited");
+            var book = await money.Load();
+            var number = await db.Invoices.Where(i => i.OrderId == back.OrderId && i.CancellationId == null).Select(i => i.Id).ToListAsync();
+            var invoice = book.Documents.SingleOrDefault(d => d.Kind == "Invoice" && number.Contains(d.Id)) ?? throw new RuleException("order_not_invoiced");
+            if (r.Amount <= 0 || !Cents(r.Amount) || r.Amount > invoice.Total || r.Date > planning.Today || string.IsNullOrWhiteSpace(r.Reference)) throw new RuleException("credit_invalid");
+            var payment = new Payment
+            {
+                Number = $"PM-{await db.NextNumber("payment_no")}", Incoming = true, CustomerId = back.Order!.CustomerId, Date = r.Date, Amount = r.Amount, Currency = invoice.Currency,
+                Method = PaymentMethod.ReturnInvoice, Reference = r.Reference.Trim(), Note = back.Number, CreatedBy = user.DisplayName(),
+            };
+            var used = Math.Min(r.Amount, invoice.Open);
+            if (used > 0) Use(payment, [new("Invoice", invoice.Id, used, used)], book, r.Amount);
+            db.Add(payment);
+            await db.SaveChangesAsync();
+            back.PaymentId = payment.Id;
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
         });
 
         // An advance is settled later, when the invoice exists.

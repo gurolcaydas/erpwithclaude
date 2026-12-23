@@ -47,7 +47,7 @@ public class MoneyService(ErpDb db, PlanningService planning)
         foreach (var p in live)
         {
             var settles = Settles(p);
-            lines.Add(new(p.CustomerId, p.SupplierId, p.Date, settles ? "Payment" : "Refund", p.Number, p.Currency, settles ? -p.Amount : p.Amount));
+            lines.Add(new(p.CustomerId, p.SupplierId, p.Date, p.Method == PaymentMethod.ReturnInvoice ? "Credit" : settles ? "Payment" : "Refund", p.Number, p.Currency, settles ? -p.Amount : p.Amount));
             // Paid in another currency: the money leaves one account and settles the other.
             foreach (var u in p.Uses.Where(u => currency[Key(u)] != p.Currency))
             {

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
-import { allTerms, type Charge, type Item, type Order, type OrderPlan, type PlanResponse, type Terms } from '../types'
+import { LotPicker } from '../scan'
+import { allTerms, type Charge, type Item, type Lot, type Order, type OrderPlan, type PlanResponse, type Terms } from '../types'
 import { CostLines, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Table, type FieldSpec } from '../ui'
 
 export function Cause({ order }: { order: OrderPlan }) {
@@ -189,18 +190,19 @@ export function ChargeTable({ charges, set, currency }: { charges: Charge[]; set
   )
 }
 
-function Ship({ order, onClose, onDone }: { order: Order; onClose: () => void; onDone: () => void }) {
+export function Ship({ order, onClose, onDone }: { order: Order; onClose: () => void; onDone: () => void }) {
   const { t, meta, num, named, items } = useApp()
   const now = new Date(Date.now() + 15 * 60000).toLocaleTimeString('sv-SE', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' })
   const [v, set] = useState({ date: meta.today, time: now, carrierName: '', carrierTaxNumber: '', driverFirstName: '', driverLastName: '', driverId: '', plate: '', other: false, street: '', district: '', city: '', postalCode: '' })
   const other = (x: typeof v) => x.other
+  const [lots, setLots] = useState<Lot[]>([])
   return (
     <Dialog title={`${t('orders.deliver')}: ${order.number}`} onClose={onClose}>
       <p>{order.customer}: {num(order.quantity)} × {named(items.get(order.itemId))}</p>
       <p className="muted">{t('ship.hint')}</p>
       <Form submit={t('orders.deliver')} onSubmit={async () => {
         const { date, time, other, street, district, city, postalCode, ...rest } = v
-        await call('POST', `/orders/${order.id}/deliver`, { ...rest, leavesAt: `${date}T${time}:00`, deliverTo: other ? { street, district, city, postalCode } : null })
+        await call('POST', `/orders/${order.id}/deliver`, { ...rest, leavesAt: `${date}T${time}:00`, deliverTo: other ? { street, district, city, postalCode } : null, lots: lots.map(l => l.id) })
         onDone()
       }}>
         <Fields value={v} set={set} fields={[
@@ -208,6 +210,7 @@ function Ship({ order, onClose, onDone }: { order: Order; onClose: () => void; o
           { key: 'driverFirstName', label: t('ship.driverFirst') }, { key: 'driverLastName', label: t('ship.driverLast') }, { key: 'driverId', label: t('ship.driverId') },
           { key: 'carrierName', label: t('ship.carrier'), optional: true, hint: t('ship.carrierHint') }, { key: 'carrierTaxNumber', label: t('ship.carrierTax'), optional: true },
           { key: 'other', label: t('ship.other'), type: 'check' }, { key: 'street', label: t('customer.street'), when: other }, { key: 'district', label: t('customer.district'), when: other }, { key: 'city', label: t('city'), when: other }, { key: 'postalCode', label: t('customer.postalCode'), when: other }]} />
+        {items.get(order.itemId)?.tracking !== 'None' && <LotPicker itemIds={[order.itemId]} value={lots} onChange={setLots} />}
       </Form>
     </Dialog>
   )

@@ -9,12 +9,15 @@ import { JobsPage } from './pages/Jobs'
 import { LogPage } from './pages/Log'
 import { MoneyPage } from './pages/Money'
 import { OrdersPage } from './pages/Orders'
+import { QualityPage } from './pages/Quality'
 import { QuotesPage } from './pages/Quotes'
 import { RecordsPage } from './pages/Records'
+import { ScanPage } from './pages/Scan'
 import { SupplyPage } from './pages/Supply'
 import { UsersPage } from './pages/Users'
 import { WarehousePage } from './pages/Warehouse'
 import type { Item, Me, Meta } from './types'
+import { useHash } from './ui'
 import './style.css'
 
 const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: string[] }[] = [
@@ -26,21 +29,13 @@ const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: s
   { path: 'calendar', label: 'nav.calendar', page: CalendarPage },
   { path: 'supply', label: 'nav.supply', page: SupplyPage },
   { path: 'warehouse', label: 'nav.warehouse', page: WarehousePage },
+  { path: 'scan', label: 'nav.scan', page: ScanPage },
+  { path: 'quality', label: 'nav.quality', page: QualityPage },
   { path: 'items', label: 'nav.items', page: ItemsPage },
   { path: 'records', label: 'nav.records', page: RecordsPage, needs: ['ManageCustomers', 'ManageSuppliers', 'EditCalendar', 'ManageRates', 'ViewPay', 'ManageCompany'] },
   { path: 'users', label: 'nav.users', page: UsersPage, needs: ['ManageUsers'] },
   { path: 'log', label: 'nav.log', page: LogPage, needs: ['ViewLog'] },
 ]
-
-function useHash() {
-  const [hash, setHash] = useState(location.hash)
-  useEffect(() => {
-    const changed = () => { setHash(location.hash); window.scrollTo(0, 0) }
-    window.addEventListener('hashchange', changed)
-    return () => window.removeEventListener('hashchange', changed)
-  }, [])
-  return hash.replace(/^#\//, '').split('/')[0]
-}
 
 function LanguagePicker({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
   return (
@@ -77,12 +72,13 @@ function Root() {
   const [me, setMe] = useState<Me | null>()
   const [meta, setMeta] = useState<Meta>()
   const [items, setItems] = useState<Map<number, Item>>()
-  const path = useHash()
+  const [path] = useHash()
   const { t, dynamic } = translator(lang)
   const setLang = (l: Lang) => { localStorage.setItem('lang', l); setLangState(l) }
   const reloadItems = useCallback(() => { call<Item[]>('GET', '/items').then(list => setItems(new Map(list.map(i => [i.id, i])))) }, [])
 
   useEffect(() => { document.documentElement.lang = lang }, [lang])
+  useEffect(() => { window.scrollTo(0, 0) }, [path])
   useEffect(() => {
     call<Me>('GET', '/me').then(setMe, () => setMe(null))
     const out = () => setMe(null)

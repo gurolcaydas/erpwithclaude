@@ -9,7 +9,8 @@ namespace Erp.Api.Endpoints;
 public record NewJob(int ItemId, decimal Quantity, DateOnly Start, string MadeFor, Dictionary<int, int>? Lines = null);
 public record JobChange(decimal Quantity, DateOnly Start, string MadeFor, Dictionary<int, int>? Lines);
 public record NewTime(int EmployeeId, int WorkCenterId, DateOnly Date, decimal Hours, bool Overtime, int? ShiftId = null);
-public record JobCompletion(decimal Quantity);
+/// <param name="Lots">Batches or serial numbers scanned for the parts. The oldest are used where nothing was scanned.</param>
+public record JobCompletion(decimal Quantity, List<int>? Lots = null);
 
 public static class JobEndpoints
 {
@@ -76,12 +77,12 @@ public static class JobEndpoints
         }).Requires(Permission.ReportJobs);
 
         // Hands the good pieces on to the next step. After the last one they go into stock.
-        app.MapPost("/jobs/{id:int}/steps/{stepId:int}/finish", (int id, int stepId, JobCompletion r, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
-            Finish(id, stepId, r.Quantity, db, planning, user)).Requires(Permission.ReportJobs);
+        app.MapPost("/jobs/{id:int}/steps/{stepId:int}/finish", (int id, int stepId, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, ClaimsPrincipal user) =>
+            Finish(id, stepId, r, db, planning, stock, user)).Requires(Permission.ReportJobs);
 
         // All remaining steps at once.
-        app.MapPost("/jobs/{id:int}/complete", (int id, JobCompletion r, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
-            Finish(id, null, r.Quantity, db, planning, user)).Requires(Permission.ReportJobs);
+        app.MapPost("/jobs/{id:int}/complete", (int id, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, ClaimsPrincipal user) =>
+            Finish(id, null, r, db, planning, stock, user)).Requires(Permission.ReportJobs);
 
         // Estimated against actual. Names and pay per person only for those who may see pay.
         app.MapGet("/jobs/{id:int}/cost", async (int id, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
@@ -134,8 +135,9 @@ public static class JobEndpoints
         foreach (var s in job.Steps) s.LineId = s.WorkCenterId is { } center && chosen.TryGetValue(center, out var line) ? line : null;
     }
 
-    private static async Task Finish(int id, int? stepId, decimal quantity, ErpDb db, PlanningService planning, ClaimsPrincipal user)
+    private static async Task Finish(int id, int? stepId, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, ClaimsPrincipal user)
     {
+        var quantity = r.Quantity;
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.LockStock();
         var job = await db.Jobs.Include(j => j.Steps).SingleOrDefaultAsync(j => j.Id == id) ?? throw new NotFoundException();
@@ -146,11 +148,11 @@ public static class JobEndpoints
         if (stepId is not null && left.FirstOrDefault()?.Id != stepId) throw new RuleException("step_order");
         var item = (await db.Items.FindAsync(job.ItemId))!;
         if (quantity < 0 || quantity > available || item.WholeUnits && quantity % 1 != 0) throw new RuleException("job_invalid");
-        if (!job.PartsTaken) await TakeParts(job, db, planning, user);
+        if (!job.PartsTaken) await TakeParts(job, r.Lots, planning, stock, user);
         foreach (var s in stepId is null ? left : left.Take(1)) (s.GoodQuantity, s.DoneOn, s.DoneBy) = (quantity, planning.Today, user.DisplayName());
         if (left.Count <= 1 || stepId is null || quantity == 0) // nothing is left to hand on when every piece was scrapped
         {
-            if (quantity > 0) db.Add(new StockMovement { ItemId = job.ItemId, Quantity = quantity, Reason = "job_output", Reference = job.Number, CreatedBy = user.DisplayName(), At = planning.Now });
+            if (quantity > 0) await stock.Put(item, quantity, InspectionSource.Job, job.Number, user.DisplayName());
             (job.Status, job.CompletedQuantity, job.CompletedOn) = (JobStatus.Completed, quantity, planning.Today);
         }
         await db.SaveChangesAsync();
@@ -158,19 +160,20 @@ public static class JobEndpoints
     }
 
     /// <summary>Parts for the whole job leave the stock with the first step, even if some of the output is scrapped later.</summary>
-    private static async Task TakeParts(Job job, ErpDb db, PlanningService planning, ClaimsPrincipal user)
+    private static async Task TakeParts(Job job, List<int>? lots, PlanningService planning, StockService stock, ClaimsPrincipal user)
     {
         var data = await planning.Load();
         var costing = new Costing(data, planning.Today);
         var items = data.Items.ToDictionary(i => i.Id);
-        foreach (var line in new Bom(data.BomLines, planning.Today).Components(job.ItemId))
+        var parts = new Bom(data.BomLines, planning.Today).Components(job.ItemId).ToList();
+        await stock.CheckChosen(lots, parts.Select(p => p.ComponentId));
+        foreach (var line in parts)
         {
-            var used = job.Quantity * line.Quantity * (1 + line.ScrapPct / 100);
+            var used = Math.Round(job.Quantity * line.Quantity * (1 + line.ScrapPct / 100), 4);
             if (items[line.ComponentId].WholeUnits) used = Math.Ceiling(used);
-            if (data.Stock.GetValueOrDefault(line.ComponentId) < used) throw new RuleException("parts_short", items[line.ComponentId].Code);
+            if (!await stock.Take(line.ComponentId, used, "job_use", job.Number, user.DisplayName(), lots)) throw new RuleException("parts_short", items[line.ComponentId].Code);
             try { job.MaterialCostTry += costing.Cost(line.ComponentId, used).Total; }
             catch (MissingCostDataException e) { throw new RuleException("price_missing", e.Message); }
-            db.Add(new StockMovement { ItemId = line.ComponentId, Quantity = -used, Reason = "job_use", Reference = job.Number, CreatedBy = user.DisplayName(), At = planning.Now });
         }
         job.PartsTaken = true;
     }

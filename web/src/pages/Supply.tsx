@@ -13,7 +13,7 @@ export function SupplyPage() {
   const [picked, setPicked] = useState<string[]>([])
   const [comparing, setComparing] = useState<PlannedPurchase>()
   const [moving, setMoving] = useState<Shipment>()
-  const [receiving, setReceiving] = useState<Shipment>()
+  const [receiving, setReceiving] = useState<{ shipment: Shipment; itemId: number }>()
   const [cancelling, setCancelling] = useState<Shipment>()
   const [mixed, setMixed] = useState(false)
   const action = useAction()
@@ -80,7 +80,7 @@ export function SupplyPage() {
                     {s.changes.map((c, i) => <small key={i}>{date(c.oldEta)} → {date(c.newEta)}: {c.reason} ({c.changedBy})</small>)}</>}</td>
                   <td className="n buttons">{!s.arrivedOn && !s.cancelledOn && <>
                     <button onClick={() => setMoving(s)}>{t('supply.changeEta')}</button>
-                    {can('ReceiveGoods') && <button onClick={() => setReceiving(s)}>{t('supply.receive')}</button>}
+                    {can('ReceiveGoods') && <button onClick={() => setReceiving({ shipment: s, itemId: l.itemId })}>{t('supply.receive')}</button>}
                     {can('CreatePurchases') && <button onClick={() => setCancelling(s)}>{t('supply.cancel')}</button>}</>}</td>
                 </tr>
               )
@@ -91,7 +91,7 @@ export function SupplyPage() {
       {comparing && <Compare purchase={comparing} onClose={() => setComparing(undefined)} onDone={refresh} />}
       {moving && <MoveShipment shipment={moving} onClose={() => setMoving(undefined)} onDone={refresh} />}
       {cancelling && <Confirm title={`${t('supply.cancel')}: ${cancelling.reference}`} text={t('supply.cancelHint')} submit={t('supply.cancel')} run={() => call('POST', `/shipments/${cancelling.id}/cancel`)} onClose={() => setCancelling(undefined)} onDone={refresh} />}
-      {receiving && <Receive shipment={receiving} onClose={() => setReceiving(undefined)} onDone={refresh} />}
+      {receiving && <Receive {...receiving} onClose={() => setReceiving(undefined)} onDone={refresh} />}
     </>
   )
 }
@@ -192,14 +192,24 @@ function ImpactView({ impact }: { impact: Impact }) {
   )
 }
 
-function Receive({ shipment, onClose, onDone }: { shipment: Shipment; onClose: () => void; onDone: () => void }) {
-  const { t } = useApp()
+export function Receive({ shipment, itemId, onClose, onDone }: { shipment: Shipment; itemId: number; onClose: () => void; onDone: () => void }) {
+  const { t, items, lang } = useApp()
+  const item = items.get(itemId)!
+  const [supplierLot, setSupplierLot] = useState('')
+  const [received, setReceived] = useState(false)
   const open = shipment.quantity - shipment.receivedQuantity
   const [quantity, setQuantity] = useState(open)
+  // Numbers were just given, so the labels are printed now.
+  if (received) return (
+    <Dialog title={`${t('supply.receive')}: ${shipment.reference}`} onClose={onDone}><p>{t('labels.ready')}</p>
+      <div className="actions"><a href={`/api/labels.pdf?source=${encodeURIComponent(shipment.reference)}&lang=${lang}`} target="_blank" rel="noreferrer">{t('labels.print')}</a><button className="primary" onClick={onDone}>{t('close')}</button></div></Dialog>
+  )
   return (
     <Dialog title={`${t('supply.receive')}: ${shipment.reference}`} onClose={onClose}>
-      <Form submit={t('supply.receive')} onSubmit={async () => { await call('POST', `/shipments/${shipment.id}/receive`, { quantity }); onDone() }}>
+      <Form submit={t('supply.receive')} onSubmit={async () => { await call('POST', `/shipments/${shipment.id}/receive`, { quantity, supplierLot }); if (item.tracking === 'None') onDone(); else setReceived(true) }}>
         <Field label={t('quantity')}><NumberInput value={quantity} max={open} onChange={setQuantity} /></Field>
+        {item.tracking !== 'None' && <Field label={t('lots.supplierNumber')} hint={t('lots.supplierHint')}><input value={supplierLot} onChange={e => setSupplierLot(e.target.value)} /></Field>}
+        {item.inspect && <p className="full muted">{t('quality.willHold')}</p>}
       </Form>
     </Dialog>
   )

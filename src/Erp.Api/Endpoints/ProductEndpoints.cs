@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Erp.Api.Endpoints;
 
 public record NewItem(string Code, string Name, string NameEn, ItemType Type, int? DepartmentId, string StockUnit, bool WholeUnits, decimal WeightKg, decimal SafetyStock,
-    string PurchaseUnit = "", decimal PurchaseToStock = 1, int InboundDays = 0, decimal JobLotSize = 0, decimal VatPct = 20, string CustomsCode = "", bool Active = true);
+    string PurchaseUnit = "", decimal PurchaseToStock = 1, int InboundDays = 0, decimal JobLotSize = 0, decimal VatPct = 20, string CustomsCode = "", bool Active = true, Tracking Tracking = Tracking.None, bool Inspect = false, string Barcode = "");
 public record NewBomLine(int ParentId, int ComponentId, decimal Quantity, decimal ScrapPct);
 public record BomLineChange(decimal Quantity, decimal ScrapPct);
 /// <param name="LastDay">Last day the price holds. Empty means until a new price is entered.</param>
@@ -14,7 +14,8 @@ public record NewPrice(decimal MinQuantity, decimal Price, string Currency, Date
 public record PriceEnd(DateOnly? LastDay);
 public record SupplierPartChange(string SupplierItemCode, int LeadTimeDays, decimal MinOrderQty, decimal LotSize, decimal DutyPct, decimal ImportVatPct);
 public record RoutingStepInput(int Sequence, string Name, string NameEn, int? WorkCenterId, decimal SetupHours, decimal RunHoursPerUnit, decimal SubcontractPriceTry, int SubcontractDays);
-public record StockCount(decimal Counted, string Reason);
+/// <param name="LotId">Counts one batch instead of the whole item.</param>
+public record StockCount(decimal Counted, string Reason, int? LotId = null);
 public record NewSupplierPart(int SupplierId, string SupplierItemCode, int RouteId, int LeadTimeDays, decimal MinOrderQty, decimal LotSize, decimal DutyPct, decimal Price, string Currency, DateOnly? LastDay = null);
 public record PreferredChoice(int RouteId);
 
@@ -50,7 +51,8 @@ public static class ProductEndpoints
         app.MapGet("/items", async (ErpDb db) => await db.Items.OrderBy(i => i.Code).Select(i => new
         {
             i.Id, i.Code, i.Name, i.NameEn, i.Type, i.DepartmentId, i.StockUnit, i.WholeUnits, i.PurchaseUnit, i.PurchaseToStock, i.WeightKg, i.SafetyStock,
-            i.InboundDays, i.JobLotSize, i.VatPct, i.CustomsCode, i.Active,
+            i.InboundDays, i.JobLotSize, i.VatPct, i.CustomsCode, i.Active, i.Tracking, i.Inspect, i.Barcode,
+            OnHold = db.Inspections.Where(x => x.ItemId == i.Id && x.DoneOn == null).Sum(x => x.Quantity),
             HasPicture = i.Picture != null,
             OnHand = db.StockMovements.Where(m => m.ItemId == i.Id).Sum(m => m.Quantity),
         }).ToListAsync());
@@ -75,15 +77,13 @@ public static class ProductEndpoints
         }).Requires(Permission.EditProducts);
 
         // Says what is really on the shelf. The difference is written as a movement.
-        app.MapPost("/items/{id:int}/count", async (int id, StockCount r, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
+        app.MapPost("/items/{id:int}/count", async (int id, StockCount r, ErpDb db, StockService stock, ClaimsPrincipal user) =>
         {
             await using var tx = await db.Database.BeginTransactionAsync();
             await db.LockStock();
             var item = await db.Items.FindAsync(id) ?? throw new NotFoundException();
             if (r.Counted < 0 || item.WholeUnits && r.Counted % 1 != 0 || string.IsNullOrWhiteSpace(r.Reason)) throw new RuleException("count_invalid");
-            var difference = r.Counted - await planning.StockOf(id);
-            if (difference == 0) return;
-            db.Add(new StockMovement { ItemId = id, Quantity = difference, Reason = "count", Reference = r.Reason.Trim(), CreatedBy = user.DisplayName(), At = planning.Now });
+            await stock.Count(item, r.Counted, r.Reason.Trim(), user.DisplayName(), r.LotId);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         }).Requires(Permission.AdjustStock);
@@ -109,7 +109,8 @@ public static class ProductEndpoints
             return new
             {
                 Movements = await db.StockMovements.Where(m => m.ItemId == id).OrderByDescending(m => m.Id).Take(20)
-                    .Select(m => new { m.Quantity, m.Reason, m.Reference, m.CreatedBy, m.At }).ToListAsync(),
+                    .Select(m => new { m.Quantity, Lot = db.Lots.Where(l => l.Id == m.LotId).Select(l => l.Number).SingleOrDefault(), m.Reason, m.Reference, m.CreatedBy, m.At }).ToListAsync(),
+                Checks = await db.QualityChecks.Where(c => c.ItemId == id).OrderBy(c => c.Sequence).ThenBy(c => c.Id).ToListAsync(),
                 Steps = await db.RoutingSteps.Where(s => s.ItemId == id).OrderBy(s => s.Sequence).Select(s => new
                 {
                     s.Id, s.Sequence, s.Name, s.NameEn, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, SubcontractPriceTry = user.Can(Permission.ViewCosts) ? s.SubcontractPriceTry : (decimal?)null, s.SubcontractDays,
@@ -300,6 +301,8 @@ public static class ProductEndpoints
         if (await db.Items.AnyAsync(x => x.Id != i.Id && x.Code == code)) throw new RuleException("code_taken");
         (i.Code, i.Name, i.NameEn, i.Type) = (code, r.Name.Trim(), string.IsNullOrWhiteSpace(r.NameEn) ? r.Name.Trim() : r.NameEn.Trim(), r.Type);
         (i.DepartmentId, i.StockUnit, i.WholeUnits, i.WeightKg, i.SafetyStock) = (r.Type == ItemType.Make ? r.DepartmentId : null, unit, r.WholeUnits, r.WeightKg, r.SafetyStock);
+        (i.Tracking, i.Inspect, i.Barcode) = (r.Tracking, r.Inspect, r.Barcode.Trim());
+        if (i.Tracking == Tracking.Serial && !i.WholeUnits) throw new RuleException("serial_whole");
         (i.PurchaseUnit, i.PurchaseToStock) = string.IsNullOrWhiteSpace(r.PurchaseUnit) ? (unit, 1) : (r.PurchaseUnit.Trim(), r.PurchaseToStock);
         (i.InboundDays, i.JobLotSize, i.VatPct, i.CustomsCode, i.Active) = (r.InboundDays, r.JobLotSize, r.VatPct, customs, r.Active);
     }

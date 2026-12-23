@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
-import type { BomNode, Card, Item, Step, SupplierPart } from '../types'
-import { addDays, CostLines, Dialog, Field, Form, ItemName, Loading, NumberInput, Picture, RecordForm, Table, useAction } from '../ui'
+import type { BomNode, Card, Item, Lot, Step, SupplierPart } from '../types'
+import { addDays, CostLines, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Picture, RecordForm, Table, useAction } from '../ui'
+import { Checks } from './Quality'
 import { Options } from './Supply'
 
 export function ItemsPage() {
@@ -39,7 +40,7 @@ function ItemList() {
 
 const emptyItem = {
   code: '', name: '', nameEn: '', type: 'Buy', departmentId: null as number | null, stockUnit: 'adet', wholeUnits: true, weightKg: 0, safetyStock: 0,
-  purchaseUnit: 'adet', purchaseToStock: 1, inboundDays: 1, jobLotSize: 0, vatPct: 20, customsCode: '', active: true,
+  purchaseUnit: 'adet', purchaseToStock: 1, inboundDays: 1, jobLotSize: 0, vatPct: 20, customsCode: '', active: true, tracking: 'None', inspect: false, barcode: '',
 }
 
 function ItemForm({ item, onClose, onDone }: { item?: Item; onClose: () => void; onDone: (id: number) => void }) {
@@ -55,12 +56,13 @@ function ItemForm({ item, onClose, onDone }: { item?: Item; onClose: () => void;
         { key: 'purchaseUnit', label: t('items.purchaseUnit'), options: units(item?.purchaseUnit ?? 'adet'), when: buy }, { key: 'purchaseToStock', label: t('items.purchaseToStock'), type: 'number', hint: t('items.purchaseToStockHint'), when: buy },
         { key: 'inboundDays', label: t('items.inboundDays'), type: 'number', step: 1, hint: t('items.inboundHint'), when: buy }, { key: 'jobLotSize', label: t('items.jobLot'), type: 'number', hint: t('items.jobLotHint'), when: v => !buy(v) },
         { key: 'weightKg', label: t('items.weight'), type: 'number' }, { key: 'safetyStock', label: t('items.safety'), type: 'number' }, { key: 'vatPct', label: t('vatPct'), type: 'number', max: 100, hint: t('items.vatHint') },
-        { key: 'customsCode', label: t('items.customsCode'), optional: true, hint: t('items.customsHint') }, { key: 'wholeUnits', label: t('items.whole'), type: 'check' }, { key: 'active', label: t('active'), type: 'check' }]} />
+        { key: 'customsCode', label: t('items.customsCode'), optional: true, hint: t('items.customsHint') }, { key: 'barcode', label: t('items.barcode'), optional: true, hint: t('items.barcodeHint') },
+        { key: 'tracking', label: t('items.tracking'), options: (['None', 'Lot', 'Serial'] as const).map(x => [x, t(`items.tracking.${x}`)]), hint: t('items.trackingHint') }, { key: 'inspect', label: t('items.inspect'), type: 'check' }, { key: 'wholeUnits', label: t('items.whole'), type: 'check' }, { key: 'active', label: t('active'), type: 'check' }]} />
   )
 }
 
 function ItemCard({ id }: { id: number }) {
-  const { t, items, named, num, unit, can, meta, date, dynamic, reloadItems } = useApp()
+  const { t, items, named, num, unit, can, meta, date, dynamic, reloadItems, lang } = useApp()
   const { data, error, reload } = useData<Card>(`/items/${id}/card`)
   const action = useAction()
   const [editing, setEditing] = useState(false)
@@ -74,12 +76,14 @@ function ItemCard({ id }: { id: number }) {
       <p><a href="#/items">← {t('items.title')}</a></p>
       <div className="card-head">
         <div><Picture id={id} />{can('EditProducts') && <label className="upload">{t('items.picture')}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => upload(e.target.files?.[0])} /></label>}</div>
-        <div><div className="title"><h1>{named(item)}</h1><span className="buttons">{can('AdjustStock') && <button onClick={() => setCounting(true)}>{t('items.count')}</button>}{can('EditProducts') && <button onClick={() => setEditing(true)}>{t('edit')}</button>}</span></div>
+        <div><div className="title"><h1>{named(item)}</h1><span className="buttons"><a href={`/api/labels.pdf?itemId=${id}&lang=${lang}`} target="_blank" rel="noreferrer">{t('labels.print')}</a>{can('AdjustStock') && <button onClick={() => setCounting(true)}>{t('items.count')}</button>}{can('EditProducts') && <button onClick={() => setEditing(true)}>{t('edit')}</button>}</span></div>
           <dl>
             <div><dt>{t('code')}</dt><dd>{item.code}</dd></div>
             <div><dt>{t('items.type')}</dt><dd>{t(item.type === 'Make' ? 'items.make' : 'items.buy')}</dd></div>
             {department && <div><dt>{t('department')}</dt><dd>{named(department)}</dd></div>}
             <div><dt>{t('items.onHand')}</dt><dd className={item.onHand < item.safetyStock ? 'late' : ''}>{num(item.onHand)} {unit(item.stockUnit)}</dd></div>
+            {item.onHold > 0 && <div><dt>{t('quality.onHold')}</dt><dd><a href="#/quality">{num(item.onHold)} {unit(item.stockUnit)}</a></dd></div>}
+            {item.tracking !== 'None' && <div><dt>{t('items.tracking')}</dt><dd>{t(`items.tracking.${item.tracking}`)}</dd></div>}
             <div><dt>{t('items.safety')}</dt><dd>{num(item.safetyStock)}</dd></div>
             <div><dt>{t('vatPct')}</dt><dd>{num(item.vatPct)}</dd></div>
             {item.customsCode && <div><dt>{t('items.customsCode')}</dt><dd>{item.customsCode}</dd></div>}
@@ -87,15 +91,30 @@ function ItemCard({ id }: { id: number }) {
           </dl>{action.problem}</div>
       </div>
       {item.type === 'Make' ? <><BomSection id={id} /><Steps id={id} steps={data.steps} onChange={reload} /></> : <Suppliers id={id} parts={data.suppliers} onChange={reload} />}
+      {(item.inspect || data.checks.length > 0) && <Checks itemId={id} checks={data.checks} onChange={reload} />}
       {data.usedIn.length > 0 && <><h2>{t('items.usedIn')}</h2><Table head={[t('product'), '#' + t('items.perParent')]}>{data.usedIn.map(u => <tr key={u.parentId}><td><ItemName id={u.parentId} /></td><td className="n">{num(u.quantity)} {unit(item.stockUnit)}</td></tr>)}</Table></>}
       <h2>{t('items.history')}</h2>
       <Table head={[t('date'), t('status'), t('order'), '#' + t('quantity'), t('name')]}>
-        {data.movements.map((m, i) => <tr key={i}><td>{date(m.at.slice(0, 10))}</td><td>{dynamic('reason.' + m.reason)}</td><td>{m.reference}</td><td className="n">{m.quantity > 0 ? '+' : ''}{num(m.quantity)}</td><td>{m.createdBy}</td></tr>)}
+        {data.movements.map((m, i) => <tr key={i}><td>{date(m.at.slice(0, 10))}</td><td>{dynamic('reason.' + m.reason)}</td><td>{m.reference}{m.lot && <small>{m.lot}</small>}</td><td className="n">{m.quantity > 0 ? '+' : ''}{num(m.quantity)}</td><td>{m.createdBy}</td></tr>)}
       </Table>
       {editing && <ItemForm item={item} onClose={() => setEditing(false)} onDone={() => { setEditing(false); reload() }} />}
-      {counting && <RecordForm title={`${t('items.count')}: ${named(item)}`} start={{ counted: item.onHand, reason: '' }} onClose={() => setCounting(false)} onDone={() => { setCounting(false); reload(); reloadItems() }} save={v => call('POST', `/items/${id}/count`, v)}
-        fields={[{ key: 'counted', label: `${t('items.counted')} (${unit(item.stockUnit)})`, type: 'number', hint: t('items.countHint') }, { key: 'reason', label: t('supply.reason') }]} />}
+      {counting && <Count item={item} onClose={() => setCounting(false)} onDone={() => { setCounting(false); reload(); reloadItems() }} />}
     </>
+  )
+}
+
+function Count({ item, onClose, onDone }: { item: Item; onClose: () => void; onDone: () => void }) {
+  const { t, named, unit, num } = useApp()
+  const { data: lots } = useData<Lot[]>(item.tracking === 'None' ? null : `/lots?itemId=${item.id}`)
+  const [v, set] = useState({ lotId: null as number | null, counted: item.onHand, reason: '' })
+  return (
+    <Dialog title={`${t('items.count')}: ${named(item)}`} onClose={onClose}>
+      <Form submit={t('save')} onSubmit={async () => { await call('POST', `/items/${item.id}/count`, v); onDone() }}>
+        <Fields value={v} set={x => set(x.lotId === v.lotId ? x : { ...x, counted: x.lotId ? lots!.find(l => l.id === x.lotId)!.onHand : item.onHand })} fields={[
+          { key: 'lotId', label: t('lots.number'), optional: true, options: [[null, t('lots.all')], ...(lots ?? []).map((l): [number, string] => [l.id, `${l.number} (${num(l.onHand)})`])], when: () => item.tracking !== 'None' },
+          { key: 'counted', label: `${t('items.counted')} (${unit(item.stockUnit)})`, type: 'number', hint: t('items.countHint') }, { key: 'reason', label: t('supply.reason') }]} />
+      </Form>
+    </Dialog>
   )
 }
 

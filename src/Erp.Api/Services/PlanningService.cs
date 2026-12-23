@@ -31,7 +31,7 @@ public class PlanningService(ErpDb db, TimeProvider clock)
             await Rates(),
             parts.ToDictionary(p => p.ItemId, p => Option(p, p.Supplier!.Routes.Single(r => r.Id == p.PreferredRouteId))),
             await db.ExchangeRates.Select(r => new ExchangeRate(r.Currency, r.RateToTry, r.ValidFrom, r.ValidTo)).ToListAsync(),
-            await db.StockMovements.GroupBy(m => m.ItemId).Select(g => new { g.Key, Quantity = g.Sum(m => m.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Quantity),
+            await StockAndHold(),
             await db.Shipments.Where(s => s.ArrivedOn == null && s.CancelledOn == null).Select(s => new OpenShipment(s.Id, s.Reference, s.Line!.ItemId, s.Quantity - s.ReceivedQuantity, s.Eta, s.CustomsDays, s.ExtraCostTry)).ToListAsync(),
             (await db.Jobs.AsNoTracking().Where(j => j.Status == JobStatus.Released).Include(j => j.Steps).ToListAsync()).Select(Open).ToList(),
             await db.Orders.Where(o => o.DeliveredOn == null && o.CancelledOn == null).Select(o => new OrderDemand(o.Id, o.Number, o.Customer!.Name, o.ItemId, o.Quantity, o.UnitPrice, o.Currency,
@@ -60,5 +60,15 @@ public class PlanningService(ErpDb db, TimeProvider clock)
         r.Terms, r.OriginCharges, r.FreightPerKg, r.Currency, r.InsurancePct, r.ForwardingFee, r.CustomsFeeTry, p.DutyPct, p.ImportVatPct,
         p.Prices.Select(x => new PriceTier(x.MinQuantity, x.Price, x.Currency, x.ValidFrom, x.ValidTo)).ToList());
 
+    /// <summary>The plan counts goods that wait for a quality check, or it would buy them twice. Customer returns are not counted, because many fail.</summary>
+    private async Task<Dictionary<int, decimal>> StockAndHold()
+    {
+        var stock = await db.StockMovements.GroupBy(m => m.ItemId).Select(g => new { g.Key, Quantity = g.Sum(m => m.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Quantity);
+        foreach (var x in await db.Inspections.Where(i => i.DoneOn == null && i.Source != InspectionSource.Return).GroupBy(i => i.ItemId).Select(g => new { g.Key, Quantity = g.Sum(i => i.Quantity) }).ToListAsync())
+            stock[x.Key] = stock.GetValueOrDefault(x.Key) + x.Quantity;
+        return stock;
+    }
+
+    /// <summary>What can be used now, without goods on hold.</summary>
     public async Task<decimal> StockOf(int itemId) => await db.StockMovements.Where(m => m.ItemId == itemId).SumAsync(m => m.Quantity);
 }

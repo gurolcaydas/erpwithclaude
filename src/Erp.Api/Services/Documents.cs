@@ -27,6 +27,9 @@ public static class Documents
 
     static Documents() => GlobalFontSettings.FontResolver = new Fonts(); // the server has no fonts of its own; this one covers Turkish
 
+    /// <summary>Touching this class sets the fonts, which labels need too.</summary>
+    public static void UseFonts() { }
+
     public static byte[] Pdf(PrintDocument d)
     {
         var doc = new Document();

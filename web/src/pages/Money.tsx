@@ -152,7 +152,7 @@ function PaymentForm({ data, party, document: d, onClose, onDone }: { data: Mone
   const fields: FieldSpec<typeof v>[] = [
     { key: 'partyId', label: t(customer ? 'customer' : 'supplier'), options: list.map(x => [x.id, x.name]) }, { key: 'date', label: t('date'), type: 'date', max: meta.today },
     { key: 'amount', label: t('money.amount'), type: 'number', step: 0.01 }, { key: 'currency', label: t('currency'), options: ['TRY', ...meta.currencies].map(c => [c, c]) },
-    { key: 'method', label: t('money.method'), options: ['Transfer', 'Cash', 'Card', 'Cheque', 'Other'].map(m => [m, dynamic('money.method.' + m)]) }, { key: 'reference', label: t('money.reference'), hint: t('money.referenceHint'), optional: true },
+    { key: 'method', label: t('money.method'), options: ['Transfer', 'Cash', 'Card', 'Cheque', 'ReturnInvoice', 'Other'].map(m => [m, dynamic('money.method.' + m)]) }, { key: 'reference', label: t('money.reference'), hint: t('money.referenceHint'), optional: true },
     { key: 'note', label: t('money.note'), optional: true }, { key: 'refund', label: t(customer ? 'money.refundOut' : 'money.refundIn'), type: 'check' },
   ]
   return (

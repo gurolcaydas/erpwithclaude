@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Erp.Api;
 using Erp.Api.Data;
 using Microsoft.AspNetCore.Hosting;
@@ -461,7 +462,7 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
     public async Task Goods_that_arrived_wait_for_the_suppliers_bill()
     {
         var admin = await server.SignIn("admin");
-        var bill = (await Get(admin, "/purchases")).EnumerateArray().First(p => p.GetProperty("supplierName").GetString() == "Sample Shanghai Parts");
+        var bill = (await Get(admin, "/purchases")).EnumerateArray().First(p => p.GetProperty("number").GetString() == "PO-1001");
         var shipment = bill.GetProperty("lines")[0].GetProperty("shipments")[0];
         async Task<decimal> Waiting() => (await Get(admin, "/money")).GetProperty("toBill").EnumerateArray().Where(x => x.GetProperty("number").GetString() == bill.GetProperty("number").GetString()).Sum(x => x.GetProperty("net").GetDecimal());
         var before = await Waiting();
@@ -472,6 +473,78 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         await Post(admin, "/money/bills", Body());
         Assert.Equal(0, await Waiting());
         Assert.Equal("bill_exists", await Problem(await admin.PostAsJsonAsync("/api/money/bills", Body())));
+    }
+
+    [Fact]
+    public async Task Goods_wait_for_the_check_and_can_be_traced_from_supplier_to_customer_and_back()
+    {
+        var admin = await server.SignIn("admin");
+        var quality = await server.SignIn("quality");
+        async Task<JsonElement> Inspection(string reference) => (await Get(admin, "/inspections")).EnumerateArray().Last(i => i.GetProperty("reference").GetString() == reference);
+        object Result(JsonElement inspection, decimal size, decimal rejected, string note, object[] lots) => new
+        {
+            results = inspection.GetProperty("checks").EnumerateArray().Select(c => new { checkId = Id(c), measured = c.GetProperty("min").ValueKind == JsonValueKind.Null ? (decimal?)null : size, ok = true }),
+            rejected, rejectedLots = lots, action = "ReturnToSupplier", note,
+        };
+
+        // A batch of hubs arrives: on hold, then 6 of 20 go back.
+        var purchase = (await Get(admin, "/purchases")).EnumerateArray().Single(p => p.GetProperty("number").GetString() == "PO-1002");
+        var shipment = purchase.GetProperty("lines")[0].GetProperty("shipments")[0];
+        var reference = shipment.GetProperty("reference").GetString()!;
+        var before = await OnHand(admin, "DRIVE-7");
+        await Post(admin, $"/shipments/{Id(shipment)}/receive", new { quantity = 20, supplierLot = "BATCH-9" });
+        Assert.Equal(before, await OnHand(admin, "DRIVE-7"));
+        Assert.Equal(20, Find(await Get(admin, "/items"), "code", "DRIVE-7").GetProperty("onHold").GetDecimal());
+        var check = await Inspection(reference);
+        var lot = check.GetProperty("lots")[0].GetProperty("lotId").GetInt32();
+        var finish = $"/api/inspections/{Id(check)}/finish";
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("warehouse")).PostAsJsonAsync(finish, Result(check, 0, 0, "", []))).StatusCode);
+        Assert.Equal("check_missing", await Problem(await quality.PostAsJsonAsync(finish, new { results = Array.Empty<object>(), rejected = 0, rejectedLots = Array.Empty<object>(), action = "Scrap", note = "" })));
+        Assert.Equal("reject_note", await Problem(await quality.PostAsJsonAsync(finish, Result(check, 0, 0, "", [new { lotId = lot, quantity = 6 }]))));
+        (await quality.PostAsJsonAsync(finish, Result(check, 0, 0, "Diş kırık", [new { lotId = lot, quantity = 6 }]))).EnsureSuccessStatusCode();
+        Assert.Equal(before + 14, await OnHand(admin, "DRIVE-7"));
+        Assert.Equal("inspection_done", await Problem(await quality.PostAsJsonAsync(finish, Result(check, 0, 0, "x", []))));
+
+        // Two bikes with their own serial numbers, made with a scanned part of that batch.
+        foreach (var part in new[] { "FRAME-P", "WHEEL-F", "WHEEL-R", "BRAKE-SET", "SADDLE", "HANDLEBAR" })
+            await Post(admin, $"/items/{await ItemId(admin, part)}/count", new { counted = 500, reason = "Test" });
+        var bike = await ItemId(admin, "BIKE-CITY");
+        var job = await Post(admin, "/jobs", new { itemId = bike, quantity = 2, start = ErpServer.Today, madeFor = "" });
+        await Post(admin, $"/jobs/{Id(job)}/complete", new { quantity = 2, lots = new[] { lot } });
+        var made = await Inspection(job.GetProperty("number").GetString()!);
+        var serials = made.GetProperty("lots").EnumerateArray().Select(l => l.GetProperty("lotId").GetInt32()).ToArray();
+        Assert.Equal(2, serials.Length);
+        Assert.Equal("reject_note", await Problem(await quality.PostAsJsonAsync($"/api/inspections/{Id(made)}/finish", Result(made, 60, 0, "", [])))); // torque out of range
+        (await quality.PostAsJsonAsync($"/api/inspections/{Id(made)}/finish", Result(made, 40, 0, "", []))).EnsureSuccessStatusCode();
+
+        var order = await NewOrder(admin, "Örnek Belediye", "BIKE-CITY", 2, 1000);
+        Assert.Equal("lot_unavailable", await Problem(await admin.PostAsJsonAsync($"/api/orders/{order}/deliver", Truck.With("lots", new[] { lot }))));
+        await Post(admin, $"/orders/{order}/deliver", Truck.With("lots", serials));
+        var number = (await Get(admin, "/orders")).EnumerateArray().Single(o => Id(o) == order).GetProperty("number").GetString();
+
+        var bikeTrace = await Get(admin, $"/lots/{serials[0]}/trace");
+        Assert.Contains(bikeTrace.GetProperty("madeFrom").EnumerateArray(), n => n.GetProperty("lotId").GetInt32() == lot && n.GetProperty("party").GetString() == "Sample Shanghai Parts");
+        Assert.Equal(number, bikeTrace.GetProperty("wentInto")[0].GetProperty("number").GetString());
+        var made2 = (await Get(admin, $"/lots/{lot}/trace")).GetProperty("wentInto")[0].GetProperty("next").EnumerateArray().ToList();
+        Assert.Equal(2, made2.Count);
+        Assert.Equal("Örnek Belediye", made2[0].GetProperty("next")[0].GetProperty("party").GetString());
+        Assert.Equal("lot", (await Get(admin, "/scan?code=batch-9"))[0].GetProperty("kind").GetString());
+        Assert.Equal((byte)'%', (await admin.GetByteArrayAsync($"/api/labels.pdf?lotId={lot}&copies=2"))[0]);
+
+        // One bike comes back, is scrapped, and lowers what the customer owes.
+        await Post(admin, $"/orders/{order}/invoice", NoExtras);
+        Assert.Equal("return_lots", await Problem(await admin.PostAsJsonAsync("/api/returns", new { orderId = order, quantity = 1, lots = Array.Empty<object>(), reason = "Çatlak", customerDocument = "" })));
+        var stockBefore = await OnHand(admin, "BIKE-CITY");
+        var back = await Post(admin, "/returns", new { orderId = order, quantity = 1, lots = new[] { new { lotId = serials[1], quantity = 1 } }, reason = "Çatlak", customerDocument = "IRS-1" });
+        Assert.Equal("return_quantity", await Problem(await admin.PostAsJsonAsync("/api/returns", new { orderId = order, quantity = 2, lots = Array.Empty<object>(), reason = "x", customerDocument = "" })));
+        var returned = await Inspection(back.GetProperty("number").GetString()!);
+        Assert.Equal("reject_supplier", await Problem(await quality.PostAsJsonAsync($"/api/inspections/{Id(returned)}/finish", Result(returned, 40, 0, "x", [new { lotId = serials[1], quantity = 1 }]))));
+        (await quality.PostAsJsonAsync($"/api/inspections/{Id(returned)}/finish", Result(returned, 40, 0, "", []))).EnsureSuccessStatusCode();
+        Assert.Equal(stockBefore + 1, await OnHand(admin, "BIKE-CITY"));
+        await Post(admin, $"/money/returns/{Id(back)}/credit", new { amount = 1200, date = ErpServer.Today, reference = "IADE-1" });
+        Assert.Equal("already_credited", await Problem(await admin.PostAsJsonAsync($"/api/money/returns/{Id(back)}/credit", new { amount = 1200, date = ErpServer.Today, reference = "IADE-1" })));
+        var invoice = (await Get(admin, "/money")).GetProperty("documents").EnumerateArray().Single(d => d.GetProperty("order").GetString() == number);
+        Assert.Equal((2400, 1200), (invoice.GetProperty("total").GetDecimal(), invoice.GetProperty("open").GetDecimal()));
     }
 
     [Fact]
@@ -510,5 +583,16 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         Assert.Equal((ErpServer.Today.AddDays(20).ToString("yyyy-MM-dd"), false), (warning.GetProperty("lastDay").GetString(), warning.GetProperty("expired").GetBoolean()));
         await Post(planning, $"/supplier-parts/{Id(part)}/prices", new { minQuantity = 0, price = 310, currency = "TRY", validFrom = ErpServer.Today.AddDays(21) });
         Assert.DoesNotContain((await Get(planning, "/prices/expiring")).EnumerateArray(), w => w.GetProperty("itemId").GetInt32() == bar);
+    }
+}
+
+internal static class Bodies
+{
+    /// <summary>The same request with one more field.</summary>
+    public static JsonObject With(this object body, string name, object value)
+    {
+        var json = JsonSerializer.SerializeToNode(body)!.AsObject();
+        json[name] = JsonSerializer.SerializeToNode(value);
+        return json;
     }
 }

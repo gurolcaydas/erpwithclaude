@@ -36,6 +36,11 @@ public class ItemRow
     public decimal VatPct { get; set; } = 20;
     /// <summary>12-digit customs code (GTİP). Needed on export invoices.</summary>
     public string CustomsCode { get; set; } = "";
+    /// <summary>A code already printed on the goods, such as an EAN. Our own labels carry the item code.</summary>
+    public string Barcode { get; set; } = "";
+    public Tracking Tracking { get; set; }
+    /// <summary>Received and finished goods wait for a quality check before they can be used.</summary>
+    public bool Inspect { get; set; }
     public bool Active { get; set; } = true;
     public ItemPicture? Picture { get; set; }
 }
@@ -424,8 +429,8 @@ public class Invoice : EDocument
     public DateOnly? DueDate { get; set; }
 }
 
-/// <summary>Last number given in one series and year. A row, not a sequence, because official numbers may have no gaps.</summary>
-public enum PaymentMethod { Transfer, Cash, Card, Cheque, Other }
+/// <summary>ReturnInvoice is no money: goods went back, so the debt is lower.</summary>
+public enum PaymentMethod { Transfer, Cash, Card, Cheque, Other, ReturnInvoice }
 
 /// <summary>
 /// Money owed without an invoice from this software: a supplier's bill, a customs or freight bill, or a balance from before.
@@ -490,6 +495,7 @@ public class PaymentUse
     public decimal Taken { get; set; }
 }
 
+/// <summary>Last number given in one series and year. A row, not a sequence, because official numbers may have no gaps.</summary>
 public class DocumentCounter { public required string Series { get; set; } public int Year { get; set; } public int Last { get; set; } }
 
 public enum ChangeAction { Added, Changed, Deleted }
@@ -598,10 +604,101 @@ public class StockMovement
     public int Id { get; set; }
     public int ItemId { get; set; }
     public decimal Quantity { get; set; }
+    /// <summary>Empty for goods without a number, and for stock from before numbering was switched on.</summary>
+    public int? LotId { get; set; }
     public required string Reason { get; set; }
     public string Reference { get; set; } = "";
     public required string CreatedBy { get; set; }
     public DateTime At { get; set; }
+}
+
+public enum Tracking { None, Lot, Serial }
+
+/// <summary>A batch, or a single piece when the item has serial numbers.</summary>
+public class Lot
+{
+    public int Id { get; set; }
+    public int ItemId { get; set; }
+    public ItemRow? Item { get; set; }
+    /// <summary>Our own number, the one on the label.</summary>
+    public required string Number { get; set; }
+    /// <summary>The number the supplier printed on it.</summary>
+    public string SupplierNumber { get; set; } = "";
+    /// <summary>The shipment it came with or the job that made it. Tracing follows this.</summary>
+    public required string Source { get; set; }
+    public DateOnly CreatedOn { get; set; }
+}
+
+/// <summary>What the inspector looks at. With limits it is measured, without limits it is a yes or no.</summary>
+public class QualityCheck
+{
+    public int Id { get; set; }
+    public int ItemId { get; set; }
+    public int Sequence { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    public string Unit { get; set; } = "";
+    public decimal? Min { get; set; }
+    public decimal? Max { get; set; }
+}
+
+public enum InspectionSource { Receipt, Job, Return }
+public enum RejectAction { Scrap, ReturnToSupplier }
+
+/// <summary>Goods on hold. They enter the stock only when the check is finished, without the rejected part.</summary>
+public class Inspection
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    public int ItemId { get; set; }
+    public InspectionSource Source { get; set; }
+    public required string Reference { get; set; }
+    /// <summary>Set for received goods, so that pieces sent back are not billed.</summary>
+    public int? PurchaseOrderLineId { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal Rejected { get; set; }
+    public RejectAction? Action { get; set; }
+    public string Note { get; set; } = "";
+    public DateOnly CreatedOn { get; set; }
+    public DateOnly? DoneOn { get; set; }
+    public string DoneBy { get; set; } = "";
+    public uint Version { get; set; }
+    public List<InspectionLot> Lots { get; set; } = [];
+    public List<InspectionResult> Results { get; set; } = [];
+}
+
+public class InspectionLot { public int InspectionId { get; set; } public int LotId { get; set; } public Lot? Lot { get; set; } public decimal Quantity { get; set; } public decimal Rejected { get; set; } }
+
+/// <summary>Keeps the check as it was that day, because the list of checks can change later.</summary>
+public class InspectionResult
+{
+    public int Id { get; set; }
+    public int InspectionId { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    public string Unit { get; set; } = "";
+    public decimal? Min { get; set; }
+    public decimal? Max { get; set; }
+    public decimal? Measured { get; set; }
+    public bool Ok { get; set; }
+}
+
+/// <summary>Goods a customer sent back. They always go through a quality check.</summary>
+public class CustomerReturn
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    public int OrderId { get; set; }
+    public CustomerOrder? Order { get; set; }
+    public decimal Quantity { get; set; }
+    public required string Reason { get; set; }
+    /// <summary>The customer's own despatch note or return invoice.</summary>
+    public string CustomerDocument { get; set; } = "";
+    public DateOnly Date { get; set; }
+    public required string CreatedBy { get; set; }
+    /// <summary>The credit given for it.</summary>
+    public int? PaymentId { get; set; }
+    public uint Version { get; set; }
 }
 
 public class Holiday { public DateOnly Date { get; set; } public required string Name { get; set; } }

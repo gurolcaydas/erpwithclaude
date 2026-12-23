@@ -14,6 +14,17 @@ export function Dialog({ title, onClose, wide, children }: { title: string; onCl
   )
 }
 
+/** The parts of the address after #/, such as ['quality', 'lots', '12']. */
+export function useHash() {
+  const [hash, setHash] = useState(location.hash)
+  useEffect(() => {
+    const changed = () => setHash(location.hash)
+    window.addEventListener('hashchange', changed)
+    return () => window.removeEventListener('hashchange', changed)
+  }, [])
+  return hash.replace(/^#\//, '').split('/')
+}
+
 /** Runs an action, shows its error in place, and blocks a second click while it runs. */
 export function useAction() {
   const { error } = useApp()

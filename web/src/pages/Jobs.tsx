@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
-import type { Card, Job, JobCostSide, PlannedJob, PlanResponse } from '../types'
+import { LotPicker } from '../scan'
+import type { BomNode, Card, Job, Lot, JobCostSide, PlannedJob, PlanResponse } from '../types'
 import { Confirm, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Table } from '../ui'
 import { useProducts } from './Orders'
 import { pegText } from './Supply'
@@ -36,7 +37,7 @@ export function JobsPage() {
   const own = jobs.data.filter(j => passes(j.itemId, j.steps.map(s => s.workCenterId)))
   const open = own.filter(j => j.status === 'Released')
   const closed = own.filter(j => j.status !== 'Released')
-  const files = (j: Job) => <a href={`/api/jobs/${j.id}/document.pdf?lang=${lang}`} target="_blank" rel="noreferrer">{t('jobs.print')}</a>
+  const files = (j: Job) => <><a href={`/api/jobs/${j.id}/document.pdf?lang=${lang}`} target="_blank" rel="noreferrer">{t('jobs.print')}</a> <a href={j.status === 'Completed' && items.get(j.itemId)?.tracking !== 'None' ? `/api/labels.pdf?source=${j.number}&lang=${lang}` : `/api/labels.pdf?jobId=${j.id}&lang=${lang}`} target="_blank" rel="noreferrer">{t('labels.print')}</a></>
   const linesOf = (list: { workCenterId: number | null | undefined; lineId: number | null }[]) => Object.fromEntries(list.filter(x => x.workCenterId && x.lineId).map(x => [x.workCenterId, x.lineId])) as Record<number, number>
   const release = (j: PlannedJob) => setDraft({ itemId: j.itemId, quantity: j.quantity, start: j.start, madeFor: pegText(j.pegs.filter(p => p.orderNumber), ''), lines: linesOf(j.stages.map(s => ({ workCenterId: names.lines.get(s.lineId ?? 0)?.workCenterId, lineId: s.lineId }))) })
   return (
@@ -134,19 +135,24 @@ function EnterTime({ job, onClose, onDone }: { job: Job; onClose: () => void; on
   )
 }
 
-function Finish({ job, onClose, onDone }: { job: Job; onClose: () => void; onDone: () => void }) {
+export function Finish({ job, onClose, onDone }: { job: Job; onClose: () => void; onDone: () => void }) {
   const { t, named, items } = useApp()
   const left = job.steps.filter(s => !s.doneOn)
   const available = job.steps.filter(s => s.doneOn).at(-1)?.goodQuantity ?? job.quantity
   const [quantity, setQuantity] = useState(available)
   const [everything, setEverything] = useState(left.length <= 1)
   const next = left[1]
+  // Parts leave the stock with the first step, so their numbers are asked then.
+  const bom = useData<{ tree: BomNode }>(job.partsTaken ? null : `/items/${job.itemId}/bom`)
+  const numbered = bom.data?.tree.components.filter(c => items.get(c.itemId)?.tracking !== 'None').map(c => c.itemId) ?? []
+  const [lots, setLots] = useState<Lot[]>([])
   return (
     <Dialog title={`${job.number}: ${left[0] && !everything ? named(left[0]) : t('jobs.finish')}`} onClose={onClose}>
-      <Form submit={t(everything ? 'jobs.finish' : 'jobs.finishStep')} onSubmit={async () => { await call('POST', everything ? `/jobs/${job.id}/complete` : `/jobs/${job.id}/steps/${left[0].id}/finish`, { quantity }); onDone() }}>
+      <Form submit={t(everything ? 'jobs.finish' : 'jobs.finishStep')} onSubmit={async () => { await call('POST', everything ? `/jobs/${job.id}/complete` : `/jobs/${job.id}/steps/${left[0].id}/finish`, { quantity, lots: lots.map(l => l.id) }); onDone() }}>
         <Field label={t('jobs.finished')} hint={t('jobs.available', { n: available })}><NumberInput value={quantity} max={available} step={items.get(job.itemId)?.wholeUnits ? 1 : 'any'} onChange={setQuantity} /></Field>
         {left.length > 1 && <label className="check"><input type="checkbox" checked={everything} onChange={e => setEverything(e.target.checked)} />{t('jobs.finishAll')}</label>}
-        <p className="full muted">{next && !everything ? t('jobs.handOver', { n: named(next) }) : t(job.partsTaken ? 'jobs.lastHint' : 'jobs.finishHint')}{next && !everything && !job.partsTaken && ` ${t('jobs.takesParts')}`}</p>
+        <p className="full muted">{next && !everything ? t('jobs.handOver', { n: named(next) }) : t(job.partsTaken ? 'jobs.lastHint' : 'jobs.finishHint')}{next && !everything && !job.partsTaken && ` ${t('jobs.takesParts')}`}{everything && items.get(job.itemId)?.inspect && ` ${t('quality.willHold')}`}</p>
+        {numbered.length > 0 && <LotPicker itemIds={numbered} value={lots} onChange={setLots} />}
       </Form>
     </Dialog>
   )

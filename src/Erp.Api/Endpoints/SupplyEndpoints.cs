@@ -9,7 +9,8 @@ namespace Erp.Api.Endpoints;
 public record PurchaseRequestLine(int ItemId, decimal Quantity, List<Peg> For);
 public record NewPurchase(int SupplierId, int RouteId, List<PurchaseRequestLine> Lines);
 public record EtaUpdate(DateOnly NewEta, string Reason, decimal ExtraCostTry);
-public record Receipt(decimal Quantity);
+/// <param name="SupplierLot">The batch or serial number printed by the supplier.</param>
+public record Receipt(decimal Quantity, string SupplierLot = "");
 
 public static class SupplyEndpoints
 {
@@ -78,15 +79,15 @@ public static class SupplyEndpoints
             await db.SaveChangesAsync();
         }).Requires(Permission.UpdateShipments);
 
-        app.MapPost("/shipments/{id:int}/receive", async (int id, Receipt r, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
+        app.MapPost("/shipments/{id:int}/receive", async (int id, Receipt r, ErpDb db, PlanningService planning, StockService stock, ClaimsPrincipal user) =>
         {
             await using var tx = await db.Database.BeginTransactionAsync();
             await db.LockStock();
-            var shipment = await db.Shipments.Include(s => s.Line).SingleOrDefaultAsync(s => s.Id == id && s.ArrivedOn == null && s.CancelledOn == null) ?? throw new NotFoundException();
+            var shipment = await db.Shipments.Include(s => s.Line!.Item).SingleOrDefaultAsync(s => s.Id == id && s.ArrivedOn == null && s.CancelledOn == null) ?? throw new NotFoundException();
             if (r.Quantity <= 0 || r.Quantity > shipment.Quantity - shipment.ReceivedQuantity) throw new RuleException("receipt_quantity");
             shipment.ReceivedQuantity += r.Quantity;
             if (shipment.ReceivedQuantity == shipment.Quantity) shipment.ArrivedOn = planning.Today;
-            db.Add(new StockMovement { ItemId = shipment.Line!.ItemId, Quantity = r.Quantity, Reason = "receipt", Reference = shipment.Reference, CreatedBy = user.DisplayName(), At = planning.Now });
+            await stock.Put(shipment.Line!.Item!, r.Quantity, InspectionSource.Receipt, shipment.Reference, user.DisplayName(), r.SupplierLot, shipment.PurchaseOrderLineId);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         }).Requires(Permission.ReceiveGoods);
@@ -105,8 +106,10 @@ public static class SupplyEndpoints
 
     public static IResult File(PrintDocument? document, string format) => (document, format) switch
     {
-        ({ } d, "pdf") => Results.File(Documents.Pdf(d), "application/pdf", $"{d.Number}.pdf"),
-        ({ } d, "docx") => Results.File(Documents.Word(d), Documents.WordType, $"{d.Number}.docx"),
+        ({ } d, "pdf") => Results.File(Documents.Pdf(d), "application/pdf", $"{Name(d)}.pdf"),
+        ({ } d, "docx") => Results.File(Documents.Word(d), Documents.WordType, $"{Name(d)}.docx"),
         _ => Results.NotFound(),
     };
+
+    private static string Name(PrintDocument d) => d.Number == "" ? d.Title : d.Number;
 }
