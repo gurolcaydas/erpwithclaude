@@ -178,5 +178,21 @@
   "entity.MaintenancePart": "Bakımda kullanılan parça", "field.Maker": "Marka", "field.SerialNumber": "Seri numarası", "field.MachineId": "Makine", "field.EveryDays": "Kaç günde bir", "field.EveryHours": "Kaç çalışma saatinde bir",
   "field.FirstDue": "İlk bakım günü", "field.LastDone": "Son yapılan", "field.PlanId": "Düzenli bakım", "field.Breakdown": "Arıza", "field.Description": "Açıklama", "field.ActualHours": "Gerçek duruş",
   "field.ServiceCostTry": "Dış servis gideri (TRY)", "field.PartsCostTry": "Parça gideri (TRY)", "field.MaintenanceJobId": "Bakım işi",
-  "maintenance.status.Open": "Açık", "maintenance.status.Done": "Tamamlandı", "maintenance.status.Cancelled": "İptal edildi"
+  "maintenance.status.Open": "Açık", "maintenance.status.Done": "Tamamlandı", "maintenance.status.Cancelled": "İptal edildi",
+  "nav.crm": "Müşteri ilişkileri", "perm.ManageCrm": "Müşteri görüşmeleri ve talepleri", "crm.tickets": "Talep ve şikâyetler", "crm.ticket": "Talep", "crm.newTicket": "Yeni talep", "crm.tasks": "Yapılacaklar",
+  "crm.task": "Yapılacak", "crm.newTask": "Yapılacak ekle", "crm.toDo": "Yapılacak", "crm.done": "Yapıldı", "crm.openTickets": "Açık talep", "crm.waitingCount": "{n} tanesi müşteriyi bekliyor",
+  "crm.complaints": "Şikâyet (son 12 ay)", "crm.solveDays": "Ortalama çözüm süresi", "crm.search": "Müşteri, şehir veya kişi ara", "crm.contact": "Görüşülen kişi", "crm.contacts": "Kişiler", "crm.newContact": "Kişi ekle",
+  "crm.jobTitle": "Görevi", "crm.phone": "Telefon", "crm.reach": "İletişim", "crm.deleteHint": "Bu kişinin bilgileri silinir. Görüşme kayıtları adı olmadan kalır.", "crm.lastContact": "Son görüşme", "crm.nextTask": "Sıradaki iş",
+  "crm.openOrders": "Açık sipariş", "crm.assignee": "Sorumlu", "crm.dueOn": "Son gün", "crm.solveBy": "Çözüm tarihi", "crm.closedOn": "Kapandığı gün", "crm.kind": "Tür",
+  "crm.kind.Complaint": "Şikâyet", "crm.kind.Request": "İstek", "crm.kind.Question": "Soru", "crm.priority": "Öncelik", "crm.priority.High": "Acil", "crm.priority.Normal": "Normal",
+  "crm.priority.Low": "Düşük", "crm.status.Open": "Açık", "crm.status.Waiting": "Müşteri bekleniyor", "crm.status.Closed": "Kapandı", "crm.notClosed": "Kapanmamış", "crm.subject": "Konu",
+  "crm.description": "Açıklama", "crm.lotNumber": "Seri veya parti numarası", "crm.lotHint": "Yazarsanız siparişi bulunur. Üretim geçmişine buradan bakılır.", "crm.history": "Geçmiş", "crm.opened": "Talep açıldı.", "crm.comment": "Not",
+  "crm.addComment": "Not ekle", "crm.setWaiting": "Müşteriyi bekle", "crm.setOpen": "Yanıt geldi", "crm.close": "Talebi kapat", "crm.reopen": "Yeniden aç", "crm.resolution": "Çözüm",
+  "crm.resolutionHint": "Ne yapıldığını yazın.", "crm.addNote": "Görüşme ekle", "crm.how": "Nasıl", "crm.what": "Ne konuşuldu", "crm.next": "Sonra ne yapılacak", "crm.nextHint": "Yazarsanız yapılacaklara eklenir.",
+  "crm.activity.Call": "Telefon", "crm.activity.Meeting": "Toplantı", "crm.activity.Email": "E-posta", "crm.activity.Note": "Not", "crm.activity.Task": "Yapıldı", "crm.returned": "İade",
+  "crm.owes": "Açık borcu", "crm.owesLate": "{n} gecikmiş", "crm.inWork": "Hazırlanıyor", "error.contact_invalid": "Kişinin adını yazın.", "error.activity_invalid": "Metin veya tarih eksik ya da hatalı.", "error.assignee_invalid": "Bu kişi müşteri kayıtlarını göremiyor. Başka birini seçin.",
+  "error.task_done": "Bu iş zaten yapılmış.", "error.ticket_invalid": "Konuyu yazın ve bu müşterinin siparişini seçin.", "error.ticket_closed": "Kapanmış talep değiştirilemez. Önce yeniden açın.", "error.ticket_resolution": "Çözümü yazın.", "error.ticket_lot": "Bu numara seçilen müşteriye veya siparişe gönderilmemiş.", "error.lot_unknown": "Bu seri veya parti numarası bulunamadı.",
+  "entity.Contact": "Müşteri kişisi", "entity.Activity": "Müşteri görüşmesi", "entity.Ticket": "Talep", "entity.TicketComment": "Talep notu", "field.Title": "Görevi", "field.Phone": "Telefon",
+  "field.ContactId": "Görüşülen kişi", "field.Text": "Metin", "field.DueOn": "Son gün", "field.AssigneeId": "Sorumlu", "field.Priority": "Öncelik", "field.Subject": "Konu",
+  "field.ReturnId": "İade", "field.ClosedOn": "Kapandığı gün", "field.Resolution": "Çözüm", "field.TicketId": "Talep"
 }

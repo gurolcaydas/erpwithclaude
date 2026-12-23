@@ -535,6 +535,15 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         await Post(admin, $"/orders/{order}/invoice", NoExtras);
         Assert.Equal("return_lots", await Problem(await admin.PostAsJsonAsync("/api/returns", new { orderId = order, quantity = 1, lots = Array.Empty<object>(), reason = "Çatlak", customerDocument = "" })));
         var stockBefore = await OnHand(admin, "BIKE-CITY");
+
+        // A complaint finds the order from the serial number, but only for the customer who received it.
+        var serial = bikeTrace.GetProperty("lot").GetProperty("number").GetString()!;
+        async Task<object> Complaint(string customer, string lotNumber) => new { customerId = Id(Find(await Get(admin, "/customers"), "name", customer)), kind = "Complaint", priority = "High", subject = "Çatlak", description = "", lotNumber };
+        Assert.Equal("ticket_lot", await Problem(await admin.PostAsJsonAsync("/api/crm/tickets", await Complaint("Örnek Lojistik", serial))));
+        Assert.Equal("lot_unknown", await Problem(await admin.PostAsJsonAsync("/api/crm/tickets", await Complaint("Örnek Belediye", "YOK-1"))));
+        var complaint = await Post(quality, "/crm/tickets", await Complaint("Örnek Belediye", serial.ToLowerInvariant()));
+        Assert.Equal(number, Find((await Get(quality, "/crm")).GetProperty("tickets"), "number", complaint.GetProperty("number").GetString()!).GetProperty("order").GetString());
+
         var back = await Post(admin, "/returns", new { orderId = order, quantity = 1, lots = new[] { new { lotId = serials[1], quantity = 1 } }, reason = "Çatlak", customerDocument = "IRS-1" });
         Assert.Equal("return_quantity", await Problem(await admin.PostAsJsonAsync("/api/returns", new { orderId = order, quantity = 2, lots = Array.Empty<object>(), reason = "x", customerDocument = "" })));
         var returned = await Inspection(back.GetProperty("number").GetString()!);
@@ -625,6 +634,48 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         await Post(service, $"/maintenance/jobs/{Id(planned)}/finish", new { hours = 4, note = "", serviceCostTry = 0, parts = Array.Empty<object>() });
         Assert.Equal($"{ErpServer.Today.AddDays(30):yyyy-MM-dd}", Find((await Get(service, "/maintenance")).GetProperty("plans"), "nameEn", "Filter change").GetProperty("nextDue").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("sales")).PostAsJsonAsync("/api/maintenance/jobs", Broken(1))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Customer_contacts_tasks_and_tickets_are_followed_until_done()
+    {
+        var sales = await server.SignIn("sales");
+        var customer = Id(Find(await Get(sales, "/customers"), "name", "Örnek Belediye"));
+        var me = Id(await Get(sales, "/me"));
+        async Task<JsonElement> Card() => await Get(sales, $"/crm/customers/{customer}");
+
+        var contact = await Post(sales, "/crm/contacts", new { customerId = customer, name = "Test Kişi", title = "", email = "kisi@example.com", phone = "555", note = "", active = true });
+        // A call with a next step makes a task for a person who may see customers.
+        object Call(int by) => new { customerId = customer, kind = "Call", contactId = Id(contact), date = ErpServer.Today, text = "Test görüşmesi", followUpText = "Test işi", followUpOn = ErpServer.Today.AddDays(3), followUpBy = by };
+        var admin = await server.SignIn("admin");
+        var warehouse = Id(Find((await Get(admin, "/users")).GetProperty("users"), "email", "warehouse@demo.local"));
+        Assert.Equal("assignee_invalid", await Problem(await sales.PostAsJsonAsync("/api/crm/activities", Call(warehouse))));
+        Assert.DoesNotContain((await Card()).GetProperty("activities").EnumerateArray(), a => a.GetProperty("text").GetString() == "Test görüşmesi");
+        await Post(sales, "/crm/activities", Call(me));
+        var task = Find((await Get(sales, "/crm")).GetProperty("tasks"), "text", "Test işi");
+        await Post(sales, $"/crm/tasks/{Id(task)}/done", new { });
+        Assert.Equal("task_done", await Problem(await sales.PostAsJsonAsync($"/api/crm/tasks/{Id(task)}/done", new { })));
+        Assert.DoesNotContain((await Get(sales, "/crm")).GetProperty("tasks").EnumerateArray(), x => Id(x) == Id(task));
+
+        // An order of somebody else cannot be linked.
+        var orders = (await Get(sales, "/orders")).EnumerateArray().ToList();
+        object Ticket(int? order) => new { customerId = customer, contactId = Id(contact), kind = "Request", priority = "Normal", subject = "Test talebi", description = "", assigneeId = me, dueOn = ErpServer.Today, orderId = order, lotNumber = "" };
+        Assert.Equal("ticket_invalid", await Problem(await sales.PostAsJsonAsync("/api/crm/tickets", Ticket(Id(orders.First(o => o.GetProperty("customerId").GetInt32() != customer))))));
+        var ticket = Id(await Post(sales, "/crm/tickets", Ticket(Id(orders.First(o => o.GetProperty("customerId").GetInt32() == customer)))));
+        await Post(sales, $"/crm/tickets/{ticket}/comments", new { text = "Arandı" });
+        Assert.Equal("ticket_resolution", await Problem(await sales.PostAsJsonAsync($"/api/crm/tickets/{ticket}/status", new { status = "Closed", resolution = " " })));
+        await Post(sales, $"/crm/tickets/{ticket}/status", new { status = "Closed", resolution = "Çözüldü" });
+        Assert.Equal("ticket_closed", await Problem(await sales.PutAsJsonAsync($"/api/crm/tickets/{ticket}", Ticket(null))));
+
+        // A deleted contact leaves the conversation, and nothing personal in the log.
+        (await sales.DeleteAsync($"/api/crm/contacts/{Id(contact)}")).EnsureSuccessStatusCode();
+        var said = Find((await Card()).GetProperty("activities"), "text", "Test görüşmesi");
+        Assert.Equal(JsonValueKind.Null, said.GetProperty("contact").ValueKind);
+        var log = (await Get(admin, "/logs/changes")).GetRawText();
+        Assert.Contains("Test talebi", log);
+        Assert.DoesNotContain("kisi@example.com", log);
+        Assert.DoesNotContain("Test Ki", log);
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("production")).GetAsync("/api/crm")).StatusCode);
     }
 
     [Fact]

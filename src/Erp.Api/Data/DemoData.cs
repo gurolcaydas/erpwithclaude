@@ -259,6 +259,7 @@ public static class DemoData
         await db.SaveChangesAsync();
         await Machines();
         await History();
+        await Relations();
 
         // One price that runs out soon, to show the warning.
         (await db.SupplierParts.Include(p => p.Prices).SingleAsync(p => p.SupplierItemCode == "FRN-V")).Prices[0].ValidTo = today.AddDays(22);
@@ -266,6 +267,39 @@ public static class DemoData
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         db.LogChanges = true;
+
+        async Task Relations()
+        {
+            int Person(Role role) => db.Users.Local.Single(u => u.Role == role).Id;
+            Contact Knows(Customer c, string name, string title, string mail) { var x = new Contact { Customer = c, Name = name, Title = title, Email = mail, Phone = "+90 000 000 00 00" }; db.Add(x); return x; }
+            var buyer = Knows(council, "Örnek Satın Alma", "Satın alma sorumlusu", "satinalma@example.com");
+            var workshop = Knows(logistics, "Örnek Atölye", "Atölye şefi", "atolye@example.com");
+            var german1 = Knows(german, "Sample Buyer", "Einkauf", "einkauf@example.com");
+            Knows(shop, "Örnek Mağaza", "Mağaza müdürü", "magaza@example.com");
+            void Said(Customer c, Contact? who, ActivityKind kind, int days, string text) => db.Add(new Activity { Customer = c, Contact = who, Kind = kind, Date = today.AddDays(days), Text = text, CreatedBy = by });
+            void ToDo(Customer c, int days, string text, Role role) => db.Add(new Activity { Customer = c, Kind = ActivityKind.Task, Date = today.AddDays(-3), DueOn = today.AddDays(days), Text = text, AssigneeId = Person(role), CreatedBy = by });
+            Said(council, buyer, ActivityKind.Call, -3, "Bahar için 40 bisiklet daha düşünüyorlar. Teklif istediler.");
+            Said(german, german1, ActivityKind.Meeting, -12, "Yeni renk seçenekleri konuşuldu. RAL 6005 örneği istediler.");
+            Said(logistics, workshop, ActivityKind.Email, -6, "Kargo bisikletlerinin fren ayarı için kılavuz gönderildi.");
+            ToDo(council, 2, "40 bisiklet için teklif hazırla", Role.Sales);
+            ToDo(german, -1, "RAL 6005 boya örneğini gönder", Role.Sales);
+            ToDo(council, 5, "Geciken bakiyeyi hatırlat", Role.Finance);
+            async Task<Ticket> Asked(Customer c, Contact? who, TicketKind kind, TicketPriority priority, string subject, string text, int days, int due, Role role) => new()
+            {
+                Number = $"TK-{await db.NextNumber("ticket_no")}", Customer = c, Contact = who, Kind = kind, Priority = priority, Subject = subject, Description = text, CreatedOn = today.AddDays(days), DueOn = today.AddDays(due), AssigneeId = Person(role), CreatedBy = by,
+            };
+            Task<CustomerOrder> Last(Customer c) => db.Orders.Where(o => o.CustomerId == c.Id && o.DeliveredOn != null).OrderByDescending(o => o.DeliveredOn).FirstAsync();
+            var manual = await Asked(shop, null, TicketKind.Question, TicketPriority.Low, "Jant ölçüsü", "28 inç jant 32 mm lastiğe uyar mı?", -40, -33, Role.Sales);
+            (manual.Status, manual.ClosedOn, manual.Resolution) = (TicketStatus.Closed, today.AddDays(-38), "Uyar. Ölçü tablosu e-postayla gönderildi.");
+            var paint = await Asked(council, buyer, TicketKind.Complaint, TicketPriority.High, "Üç bisiklette boya çiziği", "Teslim edilen bisikletlerin üçünde üst boruda çizik var. Fotoğraf gönderdiler.", -4, 1, Role.Quality);
+            paint.OrderId = (await Last(council)).Id;
+            paint.Comments.Add(new() { Text = "Fotoğraflar incelendi. Çizikler paketleme sırasında olmuş görünüyor.", CreatedBy = "Demo Kalite", At = DateTime.UtcNow.AddDays(-2) });
+            var brakes = await Asked(logistics, workshop, TicketKind.Request, TicketPriority.Normal, "Yedek fren balatası", "10 takım yedek balata fiyatı istiyorlar.", -2, 5, Role.Sales);
+            brakes.Status = TicketStatus.Waiting;
+            brakes.OrderId = (await Last(logistics)).Id;
+            db.AddRange(manual, paint, brakes);
+            await db.SaveChangesAsync();
+        }
 
         async Task Machines()
         {

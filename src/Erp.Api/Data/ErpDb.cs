@@ -45,6 +45,9 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
     public DbSet<Machine> Machines => Set<Machine>();
     public DbSet<MaintenancePlan> MaintenancePlans => Set<MaintenancePlan>();
     public DbSet<MaintenanceJob> MaintenanceJobs => Set<MaintenanceJob>();
+    public DbSet<Contact> Contacts => Set<Contact>();
+    public DbSet<Activity> Activities => Set<Activity>();
+    public DbSet<Ticket> Tickets => Set<Ticket>();
     public DbSet<Settings> Settings => Set<Settings>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
@@ -55,7 +58,7 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
 
     protected override void OnModelCreating(ModelBuilder m)
     {
-        foreach (var name in (string[])["order_no", "job_no", "purchase_no", "quote_no", "payment_no", "lot_no", "inspection_no", "return_no", "maintenance_no"]) m.HasSequence<int>(name).StartsAt(1001);
+        foreach (var name in (string[])["order_no", "job_no", "purchase_no", "quote_no", "payment_no", "lot_no", "inspection_no", "return_no", "maintenance_no", "ticket_no"]) m.HasSequence<int>(name).StartsAt(1001);
         m.Entity<Department>().HasIndex(x => x.Code).IsUnique();
         m.Entity<AppUser>().HasIndex(x => x.Email).IsUnique();
         m.Entity<ItemRow>().HasIndex(x => x.Code).IsUnique();
@@ -169,6 +172,18 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
         m.Entity<MaintenanceJob>().HasOne<MaintenancePlan>().WithMany().HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<MaintenanceJob>().Property(x => x.Version).IsRowVersion();
         m.Entity<MaintenancePart>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Contact>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Activity>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Activity>().HasOne(x => x.Contact).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Activity>().HasOne(x => x.Assignee).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Ticket>().HasIndex(x => x.Number).IsUnique();
+        m.Entity<Ticket>().HasOne(x => x.Customer).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Ticket>().HasOne(x => x.Contact).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Ticket>().HasOne(x => x.Assignee).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Ticket>().HasOne(x => x.Order).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Ticket>().HasOne(x => x.Lot).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Ticket>().HasOne<CustomerReturn>().WithMany().HasForeignKey(x => x.ReturnId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<Ticket>().Property(x => x.Version).IsRowVersion();
         m.Entity<Holiday>().HasKey(x => x.Date);
         m.Entity<WorkingSaturday>().HasKey(x => x.Date);
         foreach (var fk in m.Model.GetEntityTypes().SelectMany(t => t.GetForeignKeys()).Where(f => f.PrincipalEntityType.ClrType == typeof(ItemRow)))

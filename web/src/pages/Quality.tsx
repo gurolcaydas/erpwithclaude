@@ -167,10 +167,10 @@ function Returns() {
   )
 }
 
-function NewReturn({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+export function NewReturn({ orderId = 0, onClose, onDone }: { orderId?: number; onClose: () => void; onDone: (id: number) => unknown }) {
   const { t, items, named, num } = useApp()
   const { data, error } = useData<Returnable[]>('/returns/orders')
-  const [v, set] = useState({ orderId: 0, quantity: 1, reason: '', customerDocument: '' })
+  const [v, set] = useState({ orderId, quantity: 1, reason: '', customerDocument: '' })
   const [lots, setLots] = useState<Record<number, number>>({})
   if (!data) return <Dialog title={t('returns.new')} onClose={onClose}><Loading error={error} /></Dialog>
   const order = data.find(o => o.id === v.orderId)
@@ -179,7 +179,7 @@ function NewReturn({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   const quantity = order?.lots.length ? chosen.reduce((s, l) => s + l.quantity, 0) : v.quantity
   return (
     <Dialog title={t('returns.new')} onClose={onClose}>
-      <Form submit={t('returns.receive')} onSubmit={async () => { await call('POST', '/returns', { ...v, quantity, lots: chosen }); onDone() }}>
+      <Form submit={t('returns.receive')} onSubmit={async () => { const made = await call<{ id: number }>('POST', '/returns', { ...v, quantity, lots: chosen }); await onDone(made.id) }}>
         <Fields value={v} set={x => { if (x.orderId !== v.orderId) setLots({}); set(x) }} fields={[
           { key: 'orderId', label: t('order'), options: data.map(o => [o.id, `${o.number} · ${o.customer} · ${named(items.get(o.itemId))}`]) },
           { key: 'quantity', label: t('quantity'), type: 'number', min: 1, max: order?.left, hint: order && t('returns.left', { n: num(order.left) }), when: () => !order?.lots.length }]} />

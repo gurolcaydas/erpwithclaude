@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { call } from './api'
 import { AppContext, languages, translator, type Lang, type Text } from './app'
 import { CalendarPage } from './pages/Calendar'
+import { CrmPage } from './pages/Crm'
 import { DocumentsPage } from './pages/Documents'
 import { ItemsPage } from './pages/Items'
 import { JobsPage } from './pages/Jobs'
@@ -25,6 +26,7 @@ import './style.css'
 const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: string[] }[] = [
   { path: 'orders', label: 'nav.orders', page: OrdersPage },
   { path: 'quotes', label: 'nav.quotes', page: QuotesPage, needs: ['CreateOrders'] },
+  { path: 'crm', label: 'nav.crm', page: CrmPage, needs: ['ManageCrm'] },
   { path: 'documents', label: 'nav.documents', page: DocumentsPage, needs: ['DeliverOrders', 'CreateInvoices', 'CreateOrders'] },
   { path: 'money', label: 'nav.money', page: MoneyPage, needs: ['ManageMoney'] },
   { path: 'jobs', label: 'nav.jobs', page: JobsPage },

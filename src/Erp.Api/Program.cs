@@ -69,6 +69,7 @@ api.MapStock();
 api.MapScan();
 api.MapReports();
 api.MapMaintenance();
+api.MapCrm();
 api.MapRecords();
 api.MapLogs();
 api.MapSupply();

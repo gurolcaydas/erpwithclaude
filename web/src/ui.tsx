@@ -103,7 +103,7 @@ export function CostLines({ cost, quantity }: { cost: Cost; quantity?: number })
 
 type Value = string | number | boolean | null
 export interface FieldSpec<T> {
-  key: keyof T & string; label: string; hint?: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'check'
+  key: keyof T & string; label: string; hint?: string; type?: 'text' | 'number' | 'date' | 'time' | 'email' | 'password' | 'check' | 'long'
   /** Choices for a drop-down list. The value keeps its type, so ids stay numbers. */
   options?: [Value, string][]
   optional?: boolean; step?: number; min?: number; max?: number | string; from?: string; when?: (v: T) => boolean
@@ -114,6 +114,7 @@ export function Fields<T extends object>({ value, set, fields }: { value: T; set
   return fields.filter(f => !f.when || f.when(value)).map(f => {
     const v = value[f.key] as Value
     const change = (x: Value) => set({ ...value, [f.key]: x })
+    if (f.type === 'long') return <div key={f.key} className="full"><Field label={f.label} hint={f.hint}><textarea rows={3} required={!f.optional} value={String(v ?? '')} onChange={e => change(e.target.value)} /></Field></div>
     if (f.type === 'check') return <label key={f.key} className="check"><input type="checkbox" checked={!!v} onChange={e => change(e.target.checked)} />{f.label}</label>
     return (
       <Field key={f.key} label={f.label} hint={f.hint}>

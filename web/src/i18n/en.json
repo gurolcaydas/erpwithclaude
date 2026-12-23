@@ -178,5 +178,21 @@
   "entity.MaintenancePart": "Part used in maintenance", "field.Maker": "Maker", "field.SerialNumber": "Serial number", "field.MachineId": "Machine", "field.EveryDays": "Every how many days", "field.EveryHours": "Every how many running hours",
   "field.FirstDue": "First due", "field.LastDone": "Last done", "field.PlanId": "Regular maintenance", "field.Breakdown": "Breakdown", "field.Description": "Description", "field.ActualHours": "Actual standstill",
   "field.ServiceCostTry": "Outside service cost (TRY)", "field.PartsCostTry": "Parts cost (TRY)", "field.MaintenanceJobId": "Maintenance work",
-  "maintenance.status.Open": "Open", "maintenance.status.Done": "Done", "maintenance.status.Cancelled": "Cancelled"
+  "maintenance.status.Open": "Open", "maintenance.status.Done": "Done", "maintenance.status.Cancelled": "Cancelled",
+  "nav.crm": "Customer relations", "perm.ManageCrm": "Customer contacts and tickets", "crm.tickets": "Tickets", "crm.ticket": "Ticket", "crm.newTicket": "New ticket", "crm.tasks": "To do",
+  "crm.task": "Task", "crm.newTask": "Add a task", "crm.toDo": "To do", "crm.done": "Done", "crm.openTickets": "Open tickets", "crm.waitingCount": "{n} waiting for the customer",
+  "crm.complaints": "Complaints (last 12 months)", "crm.solveDays": "Average time to solve", "crm.search": "Search customer, city or person", "crm.contact": "Contact person", "crm.contacts": "Contact people", "crm.newContact": "Add a person",
+  "crm.jobTitle": "Job title", "crm.phone": "Phone", "crm.reach": "Contact details", "crm.deleteHint": "This person's details are deleted. The notes stay, without the name.", "crm.lastContact": "Last contact", "crm.nextTask": "Next task",
+  "crm.openOrders": "Open orders", "crm.assignee": "Responsible", "crm.dueOn": "Due", "crm.solveBy": "Solve by", "crm.closedOn": "Closed on", "crm.kind": "Type",
+  "crm.kind.Complaint": "Complaint", "crm.kind.Request": "Request", "crm.kind.Question": "Question", "crm.priority": "Priority", "crm.priority.High": "Urgent", "crm.priority.Normal": "Normal",
+  "crm.priority.Low": "Low", "crm.status.Open": "Open", "crm.status.Waiting": "Waiting for customer", "crm.status.Closed": "Closed", "crm.notClosed": "Not closed", "crm.subject": "Subject",
+  "crm.description": "Description", "crm.lotNumber": "Serial or batch number", "crm.lotHint": "The order is found from it, and it opens the production history.", "crm.history": "History", "crm.opened": "Ticket opened.", "crm.comment": "Comment",
+  "crm.addComment": "Add comment", "crm.setWaiting": "Wait for customer", "crm.setOpen": "Answer received", "crm.close": "Close ticket", "crm.reopen": "Open again", "crm.resolution": "Solution",
+  "crm.resolutionHint": "Write what was done.", "crm.addNote": "Add a note", "crm.how": "How", "crm.what": "What was said", "crm.next": "What comes next", "crm.nextHint": "If you fill this in, it becomes a task.",
+  "crm.activity.Call": "Phone call", "crm.activity.Meeting": "Meeting", "crm.activity.Email": "E-mail", "crm.activity.Note": "Note", "crm.activity.Task": "Done", "crm.returned": "Returns",
+  "crm.owes": "Owes us", "crm.owesLate": "{n} overdue", "crm.inWork": "In progress", "error.contact_invalid": "Enter the person's name.", "error.activity_invalid": "The text or date is missing or wrong.", "error.assignee_invalid": "This person cannot see customer records. Choose someone else.",
+  "error.task_done": "This task is already done.", "error.ticket_invalid": "Enter a subject and choose an order of this customer.", "error.ticket_closed": "A closed ticket cannot be changed. Open it again first.", "error.ticket_resolution": "Enter the solution.", "error.ticket_lot": "This number was not shipped to this customer or order.", "error.lot_unknown": "This serial or batch number was not found.",
+  "entity.Contact": "Customer contact", "entity.Activity": "Customer note", "entity.Ticket": "Ticket", "entity.TicketComment": "Ticket comment", "field.Title": "Job title", "field.Phone": "Phone",
+  "field.ContactId": "Contact person", "field.Text": "Text", "field.DueOn": "Due", "field.AssigneeId": "Responsible", "field.Priority": "Priority", "field.Subject": "Subject",
+  "field.ReturnId": "Return", "field.ClosedOn": "Closed on", "field.Resolution": "Solution", "field.TicketId": "Ticket"
 }

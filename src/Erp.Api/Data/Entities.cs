@@ -718,6 +718,79 @@ public class CustomerReturn
     public uint Version { get; set; }
 }
 
+/// <summary>A person at the customer.</summary>
+public class Contact
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public required string Name { get; set; }
+    public string Title { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Note { get; set; } = "";
+    public bool Active { get; set; } = true;
+}
+
+public enum ActivityKind { Call, Meeting, Email, Note, Task }
+
+/// <summary>Something that was said or done with a customer. A task is something still to do, with a day and a person.</summary>
+public class Activity
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public int? ContactId { get; set; }
+    public Contact? Contact { get; set; }
+    public ActivityKind Kind { get; set; }
+    public DateOnly Date { get; set; }
+    public required string Text { get; set; }
+    public DateOnly? DueOn { get; set; }
+    public int? AssigneeId { get; set; }
+    public AppUser? Assignee { get; set; }
+    public DateOnly? DoneOn { get; set; }
+    public string DoneBy { get; set; } = "";
+    public required string CreatedBy { get; set; }
+}
+
+public enum TicketKind { Complaint, Request, Question }
+public enum TicketPriority { Low, Normal, High }
+/// <summary>Waiting: the customer has to answer first.</summary>
+public enum TicketStatus { Open, Waiting, Closed }
+
+/// <summary>A complaint, request or question from a customer, followed until it is solved.</summary>
+public class Ticket
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public int? ContactId { get; set; }
+    public Contact? Contact { get; set; }
+    public TicketKind Kind { get; set; }
+    public TicketPriority Priority { get; set; }
+    public TicketStatus Status { get; set; }
+    public required string Subject { get; set; }
+    public string Description { get; set; } = "";
+    public int? AssigneeId { get; set; }
+    public AppUser? Assignee { get; set; }
+    public DateOnly? DueOn { get; set; }
+    public int? OrderId { get; set; }
+    public CustomerOrder? Order { get; set; }
+    /// <summary>The piece or batch it is about.</summary>
+    public int? LotId { get; set; }
+    public Lot? Lot { get; set; }
+    public int? ReturnId { get; set; }
+    public DateOnly CreatedOn { get; set; }
+    public required string CreatedBy { get; set; }
+    public DateOnly? ClosedOn { get; set; }
+    public string Resolution { get; set; } = "";
+    public uint Version { get; set; }
+    public List<TicketComment> Comments { get; set; } = [];
+}
+
+public class TicketComment { public int Id { get; set; } public int TicketId { get; set; } public required string Text { get; set; } public required string CreatedBy { get; set; } public DateTime At { get; set; } }
+
 public class Machine
 {
     public int Id { get; set; }

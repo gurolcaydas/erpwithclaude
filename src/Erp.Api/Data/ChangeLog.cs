@@ -44,7 +44,8 @@ public partial class ErpDb
                 var before = old?[p];
                 var after = state == EntityState.Deleted ? null : entry.CurrentValues[p];
                 if (state == EntityState.Modified ? Equals(before, after) : IsEmpty(before) && IsEmpty(after)) continue;
-                if (Secret.Contains(p.Name)) fields.Add(new(p.Name, before is null ? null : Hidden, after is null ? null : Hidden));
+                // The log is never changed, so it must not keep a person's details after they asked us to delete them.
+                if (Secret.Contains(p.Name) || entry.Entity is Contact && p.Name is nameof(Contact.Name) or nameof(Contact.Email) or nameof(Contact.Phone) or nameof(Contact.Note)) fields.Add(new(p.Name, before is null ? null : Hidden, after is null ? null : Hidden));
                 else fields.Add(new(p.Name, await Text(p, before, cancel), await Text(p, after, cancel)));
             }
             if (state == EntityState.Modified && fields.Count == 0) continue;
@@ -75,6 +76,7 @@ public partial class ErpDb
         // A step called "Packaging" says little without its job or product.
         if (e.Entity is JobStep s) return $"{await Text(e.Metadata.FindProperty(nameof(JobStep.JobId))!, s.JobId, cancel)} · {s.Name}";
         if (e.Entity is RoutingStepRow r) return $"{await Text(e.Metadata.FindProperty(nameof(RoutingStepRow.ItemId))!, r.ItemId, cancel)} · {r.Name}";
+        if (e.Entity is Activity a) return await Text(e.Metadata.FindProperty(nameof(Activity.CustomerId))!, a.CustomerId, cancel) ?? "";
         if (Name(e) is { } own) return own;
         // Lines, prices and wages have no name of their own, so use the record they belong to.
         foreach (var fk in e.Metadata.GetForeignKeys())
@@ -83,7 +85,7 @@ public partial class ErpDb
     }
 
     private static string? Name(EntityEntry e) => new[] { "Number", "Code", "Reference", "Email", "Name", "CompanyName", "SupplierItemCode", "Currency", "Date" }
-        .Select(n => e.Metadata.FindProperty(n)).Where(p => p is not null && !(e.Entity is StockMovement or TimeEntry or SupplierPrice or SalesPrice or PurchaseOrderLine or OrderCancellation or CancellationCharge or Data.EmployeePay))
+        .Select(n => e.Metadata.FindProperty(n)).Where(p => p is not null && !(e.Entity is StockMovement or TimeEntry or SupplierPrice or SalesPrice or PurchaseOrderLine or OrderCancellation or CancellationCharge or Data.EmployeePay or Activity or Contact))
         .Select(p => Plain(e.CurrentValues[p!])).FirstOrDefault(v => !string.IsNullOrEmpty(v));
 
     private static string? Plain(object? v) => v switch

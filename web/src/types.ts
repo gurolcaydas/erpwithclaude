@@ -3,7 +3,7 @@ export type Terms = 'EXW' | 'FCA' | 'FOB' | 'CFR' | 'CPT' | 'CIF' | 'CIP' | 'DAP
 export type Mode = 'Road' | 'Sea' | 'Air'
 export const allTerms: Terms[] = ['EXW', 'FCA', 'FOB', 'CFR', 'CPT', 'CIF', 'CIP', 'DAP', 'DPU', 'DDP']
 
-export interface Me { name: string; role: string; permissions: string[] }
+export interface Me { id: Id; name: string; role: string; permissions: string[] }
 export interface Department { id: Id; code: string; name: string; nameEn: string }
 export interface Line { id: Id; code: string; name: string; nameEn: string; workCenterId: Id; stations: number; active: boolean; hoursPerDay: number; shiftIds: Id[]; days: { date: string; hours: number; note: string }[] }
 export interface WorkCenter { id: Id; code: string; name: string; nameEn: string; departmentId: Id; lines: Line[] }
@@ -132,3 +132,16 @@ export interface MaintenanceState {
   machines: Machine[]; plans: MaintenancePlan[]; jobs: MaintenanceJob[]; year: { breakdowns: number; breakdownHours: number; plannedHours: number; costTry: number | null }
   work: { machineId: Id; lineId: Id; jobId: Id | null; planId: Id | null; name: string; nameEn: string; date: string; hours: number }[]
 }
+export interface Contact { id: Id; customerId: Id; name: string; title: string; email: string; phone: string; note: string; active: boolean }
+export interface CrmActivity {
+  id: Id; customerId: Id; customer: string; kind: 'Call' | 'Meeting' | 'Email' | 'Note' | 'Task'; contactId: Id | null; contact: string | null; date: string; text: string; createdBy: string
+  dueOn: string | null; assigneeId: Id | null; assignee: string | null; doneOn: string | null; doneBy: string
+}
+export type TicketStatus = 'Open' | 'Waiting' | 'Closed'
+export interface Ticket {
+  id: Id; number: string; customerId: Id; customer: string; contactId: Id | null; contact: string | null; kind: 'Complaint' | 'Request' | 'Question'; priority: 'Low' | 'Normal' | 'High'; status: TicketStatus; subject: string; description: string
+  assigneeId: Id | null; assignee: string | null; dueOn: string | null; orderId: Id | null; order: string | null; itemId: Id | null; lotId: Id | null; lotNumber: string | null; returnId: Id | null; return: string | null
+  createdOn: string; createdBy: string; closedOn: string | null; resolution: string; comments: { id: Id; text: string; createdBy: string; at: string }[]
+}
+export interface CrmCustomer { id: Id; code: string; name: string; city: string; country: string; active: boolean; contact: string | null; lastContact: string | null; openOrders: number }
+export interface CrmState { people: { id: Id; name: string }[]; tickets: Ticket[]; tasks: CrmActivity[]; customers: CrmCustomer[]; year: { closed: number; days: number | null; complaints: number } }

@@ -79,6 +79,7 @@ public static class AuthEndpoints
 
     private static object Me(ClaimsPrincipal user) => new
     {
+        Id = int.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!),
         Name = user.DisplayName(),
         Role = user.FindFirstValue(ClaimTypes.Role),
         Permissions = Enum.GetValues<Permission>().Where(user.Can),
