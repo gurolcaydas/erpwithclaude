@@ -13,7 +13,7 @@ export function Cause({ order }: { order: OrderPlan }) {
 }
 
 export function OrdersPage() {
-  const { t, date, money, num, price, can, reloadItems } = useApp()
+  const { t, date, money, num, percent, price, can, reloadItems } = useApp()
   const { data, error, reload } = useData<PlanResponse>('/plan')
   const all = useData<Order[]>('/orders')
   const [editing, setEditing] = useState<Order | 'new'>()
@@ -40,7 +40,7 @@ export function OrdersPage() {
               <td>{date(o.promisedDate)}</td>
               <td>{date(o.expectedDate)}</td>
               <td>{o.daysLate > 0 ? <span className="tag bad">{t('orders.late', { n: o.daysLate })}</span> : <span className="tag good">{t('orders.onTime')}</span>}<Cause order={o} />{order?.cancellations.map(c => <small key={c.id}>{t('orders.cancelledPart', { n: num(c.quantity) })}: {c.reason}</small>)}</td>
-              {costs && <td className="n">{o.marginTry === null ? <small className="problem">{o.costProblem}</small> : <button className="link" onClick={() => setShown(o)}>{money(o.marginTry)}<small>%{num(o.marginPct ?? 0, 1)}</small></button>}</td>}
+              {costs && <td className="n">{o.marginTry === null ? <small className="problem">{o.costProblem}</small> : <button className="link" onClick={() => setShown(o)}>{money(o.marginTry)}<small>{percent((o.marginPct ?? 0) / 100)}</small></button>}</td>}
               <td className="n buttons">{order && <>
                 {can('CreateOrders') && <><button onClick={() => setEditing(order)}>{t('edit')}</button><button onClick={() => setCancelling(order)}>{t('orders.cancel')}</button></>}
                 {can('DeliverOrders') && <button onClick={() => setShipping(order)}>{t('orders.deliver')}</button>}</>}</td>

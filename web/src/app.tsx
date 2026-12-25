@@ -19,6 +19,7 @@ export function translator(lang: Lang) {
     t, lang,
     dynamic: (key: string) => (texts as Record<string, string>)[key] ?? key,
     num: (n: number, digits = 2) => n.toLocaleString(locale, { maximumFractionDigits: digits }),
+    percent: (part: number, digits = 1) => part.toLocaleString(locale, { style: 'percent', maximumFractionDigits: digits }),
     price: (n: number) => n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     money: (n: number) => n.toLocaleString(locale, { maximumFractionDigits: 0 }),
     date: (d: string) => new Date(d + 'T00:00').toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' }),

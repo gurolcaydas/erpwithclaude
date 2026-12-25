@@ -112,7 +112,7 @@ function JobForm({ draft, onClose, onDone }: { draft: Draft; onClose: () => void
 }
 
 function EnterTime({ job, onClose, onDone }: { job: Job; onClose: () => void; onDone: () => void }) {
-  const { t, meta, named, num } = useApp()
+  const { t, meta, named, percent } = useApp()
   const names = useLines()
   const centers = [...new Set(job.steps.map(s => s.workCenterId).filter(c => c !== null))]
   const now = job.steps.find(s => !s.doneOn && s.workCenterId)?.workCenterId ?? centers[0] ?? 0
@@ -128,7 +128,7 @@ function EnterTime({ job, onClose, onDone }: { job: Job; onClose: () => void; on
       <Form submit={t('save')} onSubmit={async () => { await call('POST', `/jobs/${job.id}/times`, v); onDone() }}>
         <Fields value={v} set={x => set(x.workCenterId === v.workCenterId ? x : { ...x, shiftId: shiftsOf(x.workCenterId)[0]?.id ?? null })} fields={[
           { key: 'employeeId', label: t('jobs.employee'), options: employees.map(e => [e.id, e.name]) }, { key: 'workCenterId', label: t('jobs.workCenter'), options: centers.map(c => [c, names.center(c)]) },
-          { key: 'shiftId', label: t('jobs.shift'), optional: true, options: [[null, '–'], ...meta.shifts.filter(s => s.active).map((s): [number, string] => [s.id, `${named(s)}${s.extraPayPct ? ` (+%${num(s.extraPayPct)})` : ''}`])] },
+          { key: 'shiftId', label: t('jobs.shift'), optional: true, options: [[null, '–'], ...meta.shifts.filter(s => s.active).map((s): [number, string] => [s.id, `${named(s)}${s.extraPayPct ? ` (+${percent(s.extraPayPct / 100)})` : ''}`])] },
           { key: 'date', label: t('date'), type: 'date', max: meta.today }, { key: 'hours', label: t('field.Hours'), type: 'number', min: -24, max: 24, step: 0.25, hint: t('jobs.hoursHint') }, { key: 'overtime', label: t('jobs.overtime'), type: 'check' }]} />
       </Form>
     </Dialog>

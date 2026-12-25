@@ -52,7 +52,7 @@ export function QuotesPage() {
 interface Price { lines: { costTry: number; unitCost: number; suggestedPrice: number; marginPct: number | null }[]; expectedDate: string; safeDate: string; delays: { number: string; customer: string; before: string; after: string }[] }
 
 function QuoteForm({ quote, onClose, onDone }: { quote: QuoteBody & { id?: number; number?: string }; onClose: () => void; onDone: () => void }) {
-  const { t, num, date, meta, can } = useApp()
+  const { t, num, percent, date, meta, can } = useApp()
   const sale = useSaleFields()
   const products = useProducts()
   const [q, setQuote] = useState<QuoteBody>(quote)
@@ -85,7 +85,7 @@ function QuoteForm({ quote, onClose, onDone }: { quote: QuoteBody & { id?: numbe
               <tr key={i} className="entry"><td><select required aria-label={t('product')} value={l.itemId || ''} onChange={e => line(i, { itemId: Number(e.target.value) })}><option value="" />{products(l.itemId).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></td>
                 <td className="n"><NumberInput label={t('quantity')} value={l.quantity} onChange={quantity => line(i, { quantity })} /></td><td className="n"><NumberInput label={t('orders.unitPrice')} value={l.unitPrice} onChange={unitPrice => { setTyped(typed.map((x, n) => x || n === i)); line(i, { unitPrice }) }} />
                   <PriceHint itemId={l.itemId} customerId={q.customerId} quantity={l.quantity} currency={q.currency} price={l.unitPrice} typed={typed[i]} onPrice={unitPrice => { setQuote(x => ({ ...x, lines: x.lines.map((y, n) => (n === i ? { ...y, unitPrice } : y)) })); setPrice(undefined) }} /></td>
-                {price && <><td className="n">{num(price.lines[i].unitCost)}</td><td className="n"><b>{num(price.lines[i].suggestedPrice)}</b></td><td className={'n' + ((price.lines[i].marginPct ?? 0) < 0 ? ' late' : '')}>{price.lines[i].marginPct === null ? '–' : `%${num(price.lines[i].marginPct!, 1)}`}</td></>}
+                {price && <><td className="n">{num(price.lines[i].unitCost)}</td><td className="n"><b>{num(price.lines[i].suggestedPrice)}</b></td><td className={'n' + ((price.lines[i].marginPct ?? 0) < 0 ? ' late' : '')}>{price.lines[i].marginPct === null ? '–' : percent(price.lines[i].marginPct! / 100)}</td></>}
                 <td>{q.lines.length > 1 && <button type="button" onClick={() => { setTyped(typed.filter((_, n) => n !== i)); set({ ...q, lines: q.lines.filter((_, n) => n !== i) }) }}>{t('remove')}</button>}</td></tr>))}
           </Table>
           <div className="title spaced"><button type="button" onClick={() => { setTyped([...typed, false]); set({ ...q, lines: [...q.lines, { itemId: 0, quantity: 10, unitPrice: 0 }] }) }}>{t('quotes.addLine')}</button>
