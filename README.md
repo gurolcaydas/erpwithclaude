@@ -14,8 +14,9 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 |---|---|
 | Sales | Quotes that become orders, prices per customer, currency and quantity, cancellation charges |
 | Planning | Products made of sub-parts at any depth. Materials are ordered as late as possible, and a late shipment shows which orders it moves |
-| Production | Jobs that pass from line to paint shop to packaging, shifts per line, a calendar of busy and free weeks, machine maintenance |
-| Supply | Several suppliers per part with dated price lists, lead times, sea and air freight, customs duty and fees, purchase orders as PDF or Word |
+| Production | Jobs that pass from line to paint shop to packaging, shifts per line, a calendar of busy and free weeks, work sent to subcontractors, BOM versions, machine maintenance |
+| Supply | Several suppliers per part with dated price lists, lead times, sea and air freight, customs duty and fees, purchase orders as PDF or Word, offers from several suppliers with approval limits, a sales forecast for parts that take long |
+| Stock | Warehouses and shelves, transfers, stock counts, orders shipped in parts |
 | Quality | Checks, batch and serial numbers, customer returns, barcode labels and scanning |
 | Customers | Contacts, notes, follow-ups and tickets |
 | Money | Invoices, payments, what is owed, job costs, suggested entries on the Turkish chart of accounts |
@@ -53,7 +54,7 @@ On Windows, or if a step fails, follow the [installation guide](docs/install.md)
 - **Nothing is sent to the tax office.** e-Fatura and e-İrsaliye files are prepared, but no integrator is connected.
 - **It has no protection for the internet yet:** no https, backups or password reset.
 
-Also missing: e-Defter, year-end closing, payroll, a customer portal, partial deliveries, stock locations, and sending email from the software (it opens your own email program). Religious holidays are entered by hand each year under Records.
+Also missing: e-Defter, year-end closing, payroll, a customer portal, official e-İrsaliye for transfers and subcontracting, and sending email from the software (it opens your own email program). Religious holidays are entered by hand each year under Records.
 
 ## How it is built
 

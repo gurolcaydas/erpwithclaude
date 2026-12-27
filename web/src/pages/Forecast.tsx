@@ -5,7 +5,7 @@ import type { ForecastState } from '../types'
 import { ItemName, Loading, Table, useAction } from '../ui'
 
 export function ForecastPage() {
-  const { t, num, can, items, named, lang } = useApp()
+  const { t, num, can, items, named, shortMonth: month } = useApp()
   const { data, error, reload } = useData<ForecastState>('/forecast')
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [extra, setExtra] = useState<number[]>([])
@@ -15,7 +15,6 @@ export function ForecastPage() {
   const shown = data.items.filter(i => i.sold || extra.includes(i.itemId) || i.months.some(m => m.quantity > 0))
   const others = data.items.filter(i => !shown.includes(i))
   const dirty = Object.keys(typed).length > 0
-  const month = (m: string) => new Date(m + 'T00:00').toLocaleDateString(lang, { month: 'short', year: '2-digit' })
   const save = () => action.run(async () => {
     for (const i of shown) {
       const months = i.months.filter(m => typed[`${i.itemId}/${m.month}`] !== undefined).map(m => ({ month: m.month, quantity: Number(typed[`${i.itemId}/${m.month}`]) }))

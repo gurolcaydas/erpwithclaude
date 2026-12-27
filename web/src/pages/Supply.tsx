@@ -101,7 +101,7 @@ export function SupplyPage() {
             <td><ItemName id={p.itemId} /></td>
             <td className="n">{num(p.quantity)} {unit(items.get(p.itemId)!.stockUnit)}</td>
             <td>{date(p.available)}</td>
-            <td>{pegText(p.pegs, t('stock'))}{p.pegs.some(x => x.orderNumber === FORECAST) && <span className="tag">{t('forecast.tag')}</span>}{asked(p.itemId).map(n => <small key={n}><a href="#/requests">{t('requests.already', { n })}</a></small>)}</td>
+            <td>{pegText(p.pegs, t('stock'))}{/* What is left of a lot bought for orders may cover some forecast too, but the order is not for it. */ p.pegs.length > 0 && p.pegs.every(x => x.orderNumber === FORECAST) && <span className="tag">{t('forecast.tag')}</span>}{asked(p.itemId).map(n => <small key={n}><a href="#/requests">{t('requests.already', { n })}</a></small>)}</td>
             <td className="n">{can('ViewPurchasePrices') && <button onClick={() => setComparing(p)}>{t('supply.compare')}</button>}</td>
           </tr>
         ))}

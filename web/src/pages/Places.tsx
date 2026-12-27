@@ -79,7 +79,7 @@ function MoveForm({ move, onClose, onDone }: { move: Move; onClose: () => void; 
 }
 
 function Transfers() {
-  const { t, num, unit, items, lang } = useApp()
+  const { t, num, unit, items, dateTime } = useApp()
   const places = usePlaces()
   const { data, error } = useData<Transfer[]>('/transfers')
   if (!data) return <Loading error={error} />
@@ -87,7 +87,7 @@ function Transfers() {
     <>
       <p className="muted">{t('places.transferHint')}</p>
       <Table head={[t('places.transfer'), t('product'), '#' + t('quantity'), t('places.from'), t('places.to'), t('date')]}>
-        {data.map(x => <tr key={x.number}><td><b>{x.number}</b></td><td><ItemName id={x.itemId} /></td><td className="n">{num(x.quantity)} {unit(items.get(x.itemId)?.stockUnit ?? '')}</td><td>{places.name(x.from)}</td><td>{places.name(x.to)}</td><td>{new Date(x.at).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })}<small>{x.by}</small></td></tr>)}
+        {data.map(x => <tr key={x.number}><td><b>{x.number}</b></td><td><ItemName id={x.itemId} /></td><td className="n">{num(x.quantity)} {unit(items.get(x.itemId)?.stockUnit ?? '')}</td><td>{places.name(x.from)}</td><td>{places.name(x.to)}</td><td>{dateTime(x.at)}<small>{x.by}</small></td></tr>)}
       </Table>
     </>
   )

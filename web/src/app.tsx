@@ -24,6 +24,8 @@ export function translator(lang: Lang) {
     money: (n: number) => n.toLocaleString(locale, { maximumFractionDigits: 0 }),
     date: (d: string) => new Date(d + 'T00:00').toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' }),
     shortDate: (d: string) => new Date(d + 'T00:00').toLocaleDateString(locale, { day: '2-digit', month: 'short' }),
+    dateTime: (d: string) => new Date(d).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }),
+    shortMonth: (d: string) => new Date(d + 'T00:00').toLocaleDateString(locale, { month: 'short', year: '2-digit' }),
     month: (d: Date) => d.toLocaleDateString(locale, { month: 'long', year: 'numeric' }),
     weekday: (d: Date) => d.toLocaleDateString(locale, { weekday: 'short' }),
     unit: (u: string) => (lang === 'en' && u === 'adet' ? 'pcs' : u),

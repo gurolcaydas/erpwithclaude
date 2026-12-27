@@ -232,7 +232,7 @@ function Versions({ itemId, versions, onChange }: { itemId: number; versions: Bo
       <div className="title"><h3>{t('versions.title')}</h3>{manage && <button onClick={() => setAdding(true)}>{t('versions.new')}</button>}</div>
       {action.problem}
       <Table head={[t('versions.version'), t('prices.valid'), t('versions.changes'), t('versions.jobs'), '']}>
-        {versions.map(v => <tr key={v.id}><td><b>{t('versions.n', { n: v.number })}</b>{v.current ? <span className="tag good">{t('versions.current')}</span> : v.validFrom > meta.today && <span className="tag warn">{t('versions.next')}</span>}{v.note && <small>{v.note}</small>}</td>
+        {versions.map(v => <tr key={v.id}><td><b>{t('versions.n', { n: v.number })}</b> {v.current ? <span className="tag good">{t('versions.current')}</span> : v.validFrom > meta.today && <span className="tag warn">{t('versions.next')}</span>}{v.note && <small>{v.note}</small>}</td>
           <td>{v.lastDay && v.lastDay < v.validFrom ? t('versions.replaced') : <>{date(v.validFrom)} – {v.lastDay ? date(v.lastDay) : t('items.noEnd')}</>}<small>{v.createdBy !== '-' && v.createdBy}</small></td>
           <td>{v.changes.map(c => <small key={c.componentId}>{named(items.get(c.componentId))}: {amount(c.oldQuantity, c.oldScrap, c.componentId)} → <b>{amount(c.newQuantity, c.newScrap, c.componentId)}</b></small>)}</td>
           <td>{v.jobs.slice(0, 4).map(j => j.number).join(', ')}{v.jobs.length > 4 && ` +${v.jobs.length - 4}`}</td>

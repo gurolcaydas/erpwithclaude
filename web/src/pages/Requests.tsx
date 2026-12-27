@@ -62,7 +62,7 @@ function RequestForm({ request, onClose, onDone }: { request?: PurchaseRequest; 
 }
 
 function Request({ request: r, state, reload }: { request: PurchaseRequest; state: RequestState; reload: () => void }) {
-  const { t, num, date, money, price, can, dynamic, items, unit, meta, lang } = useApp()
+  const { t, num, date, money, price, can, dynamic, items, unit, meta, lang, dateTime } = useApp()
   const action = useAction()
   const [editing, setEditing] = useState(false)
   const [offer, setOffer] = useState<Offer | 'new'>()
@@ -112,11 +112,11 @@ function Request({ request: r, state, reload }: { request: PurchaseRequest; stat
             {o.lines.map(l => l.unitPrice !== null && <small key={l.itemId} className="row"><span>{num(l.quantity)} × {items.get(l.itemId)?.code}</span><span>{price(l.unitPrice)}</span></small>)}
             {o.cost && o.cost.unlisted.length > 0 && <p className="muted"><small>{t('requests.unlisted', { n: o.cost.unlisted.map(i => items.get(i)?.code).join(', ') })}</small></p>}
             {o.note && <p>{o.note}</p>}
-            {open && buyer && <div className="buttons spaced"><button onClick={() => setOffer(o)}>{t('edit')}</button><button disabled={action.busy} onClick={() => action.run(async () => { await call('DELETE', `/purchase-requests/${r.id}/offers/${o.id}`); reload() })}>{t('delete')}</button>{!o.expired && <button className="primary" onClick={() => setAsking({ kind: 'submit', offer: o })}>{t('requests.choose')}</button>}</div>}
+            {open && buyer && <div className="buttons wrap spaced"><button onClick={() => setOffer(o)}>{t('edit')}</button><button disabled={action.busy} onClick={() => action.run(async () => { await call('DELETE', `/purchase-requests/${r.id}/offers/${o.id}`); reload() })}>{t('delete')}</button>{!o.expired && <button className="primary" onClick={() => setAsking({ kind: 'submit', offer: o })}>{t('requests.choose')}</button>}</div>}
           </section>))}
       </div>
       {r.decisions.length > 0 && <><h2>{t('requests.history')}</h2><Table head={[t('date'), t('status'), t('requests.by'), '#' + t('requests.amount'), t('money.note')]}>
-        {r.decisions.map((d, i) => <tr key={i}><td>{new Date(d.at).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })}</td><td>{dynamic('requests.did.' + d.kind)}</td><td>{d.by}</td><td className="n">{d.amountTry !== null && money(d.amountTry)}</td><td>{d.note}</td></tr>)}</Table></>}
+        {r.decisions.map((d, i) => <tr key={i}><td>{dateTime(d.at)}</td><td>{dynamic('requests.did.' + d.kind)}</td><td>{d.by}</td><td className="n">{d.amountTry !== null && money(d.amountTry)}</td><td>{d.note}</td></tr>)}</Table></>}
       {editing && <RequestForm request={r} onClose={close} onDone={done} />}
       {offer && <OfferForm request={r} offer={offer === 'new' ? undefined : offer} onClose={close} onDone={done} />}
       {asking?.kind === 'submit' && <RecordForm title={t('requests.choose')} submit={t('requests.choose')} start={{ note: '' }} fields={[{ key: 'note', label: t('requests.whyThis'), type: 'long', optional: true }]} save={v => post('submit', { offerId: asking.offer.id, ...v })} onClose={close} onDone={done}>

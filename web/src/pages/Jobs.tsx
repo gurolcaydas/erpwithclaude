@@ -57,7 +57,7 @@ export function JobsPage() {
               <td>{date(p?.start ?? j.plannedStart)}{p?.waitingFor && <small className="late">{t('jobs.waiting', { n: p.waitingFor })}</small>}</td><td>{date(p?.finish ?? j.plannedFinish)}</td>
               <td className="n">{num(j.hours)} {t('hours')}</td>
               <td className="n"><div className="buttons wrap">{files(j)}
-                {can('ReportJobs') && <><button onClick={() => setTiming(j)}>{t('jobs.time')}</button>{next && !next.workCenterId && can('ManageSubcontracting') && <a href="#/subcontract">{t('subcontract.send')}</a>}<button className="primary" onClick={() => setFinishing(j)}>{t(j.steps.length > 1 ? 'jobs.finishStep' : 'jobs.finish')}</button></>}
+                {can('ReportJobs') && <><button onClick={() => setTiming(j)}>{t('jobs.time')}</button>{next && !next.workCenterId && can('ManageSubcontracting') && <a href="#/subcontract">{t('nav.subcontract')}</a>}<button className="primary" onClick={() => setFinishing(j)}>{t(j.steps.length > 1 ? 'jobs.finishStep' : 'jobs.finish')}</button></>}
                 {can('ViewCosts') && <button onClick={() => setCosting(j)}>{t('jobs.cost')}</button>}
                 {can('CreateJobs') && !j.partsTaken && <><button onClick={() => setDraft({ ...j, start: j.plannedStart, lines: linesOf(j.steps) })}>{t('edit')}</button><button onClick={() => setStopping(j)}>{t('jobs.stop')}</button></>}</div></td></tr>
           )
