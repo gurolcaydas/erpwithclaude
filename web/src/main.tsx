@@ -21,6 +21,7 @@ import { RecordsPage } from './pages/Records'
 import { ReportsPage } from './pages/Reports'
 import { RequestsPage } from './pages/Requests'
 import { ScanPage } from './pages/Scan'
+import { SimulationPage } from './pages/Simulation'
 import { SubcontractPage } from './pages/Subcontract'
 import { SupplyPage } from './pages/Supply'
 import { UsersPage } from './pages/Users'
@@ -33,6 +34,7 @@ const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: s
   { path: 'dashboard', label: 'nav.dashboard', page: DashboardPage },
   { path: 'orders', label: 'nav.orders', page: OrdersPage },
   { path: 'quotes', label: 'nav.quotes', page: QuotesPage, needs: ['CreateOrders'] },
+  { path: 'simulation', label: 'nav.simulation', page: SimulationPage, needs: ['ViewCosts'] },
   { path: 'crm', label: 'nav.crm', page: CrmPage, needs: ['ManageCrm'] },
   { path: 'documents', label: 'nav.documents', page: DocumentsPage, needs: ['DeliverOrders', 'CreateInvoices', 'CreateOrders'] },
   { path: 'money', label: 'nav.money', page: MoneyPage, needs: ['ManageMoney'] },

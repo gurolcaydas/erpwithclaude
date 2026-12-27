@@ -94,12 +94,15 @@ public sealed class Costing(PlanningData data, DateOnly date, decimal exchangeRa
         return Landed(option, ordered).Cost * (quantity / ordered);
     }
 
+    /// <summary>The line of the price list that applies to an order of this many purchase units.</summary>
+    public static PriceTier? Tier(SupplyOption option, decimal purchaseQuantity, DateOnly date) =>
+        option.Prices.Where(p => Validity.Covers(p.ValidFrom, p.ValidTo, date) && p.MinQuantity <= purchaseQuantity).OrderByDescending(p => p.MinQuantity).ThenByDescending(p => p.ValidFrom).FirstOrDefault();
+
     public LandedCost Landed(SupplyOption option, decimal quantity)
     {
         var item = _items[option.ItemId];
         var purchaseQuantity = quantity / item.PurchaseToStock;
-        var price = option.Prices.Where(p => Validity.Covers(p.ValidFrom, p.ValidTo, date) && p.MinQuantity <= purchaseQuantity)
-            .OrderByDescending(p => p.MinQuantity).ThenByDescending(p => p.ValidFrom).FirstOrDefault()
+        var price = Tier(option, purchaseQuantity, date)
             ?? throw new MissingCostDataException($"No price for {item.Code} from {option.SupplierCode} valid on {date:yyyy-MM-dd}");
         var goods = ToTry(purchaseQuantity * price.Price, price.Currency);
         decimal freight = 0, duty = 0, fees = 0;
