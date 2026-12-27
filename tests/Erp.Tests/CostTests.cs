@@ -116,6 +116,25 @@ public class CostTests(CostServer server) : IClassFixture<CostServer>
     }
 
     [Fact]
+    public async Task Hours_on_a_job_lower_the_idle_wages_but_overtime_does_not()
+    {
+        var (admin, production) = (await server.SignIn("admin"), await server.SignIn("production"));
+        var frames = await Department(admin, "FRAME");
+        async Task<decimal> Idle() => N(List(await Get(admin, "/costs?months=1"), "production").Single(p => p.GetProperty("departmentId").GetInt32() == frames && p.GetProperty("month").GetString() == "2026-12-01"), "idleWages");
+        var meta = await Get(admin, "/meta");
+        var worker = Id(List(meta, "employees").Single(e => e.GetProperty("code").GetString() == "E-03")); // 88,000 for 180 hours
+        var center = Id(List(meta, "workCenters").Single(w => w.GetProperty("code").GetString() == "WC-WELD"));
+        var job = await NewJob(production, await Item(admin, "WHEEL-R"), 2);
+        Task Work(decimal hours, bool overtime) => Ok(production.PostAsJsonAsync($"/api/jobs/{job}/times", new { employeeId = worker, workCenterId = center, date = new DateOnly(2026, 12, 21), hours, overtime }));
+        var before = await Idle();
+        await Work(2, true);
+        Assert.Equal(before, await Idle());
+        await Work(9, false);
+        Assert.Equal(before - 88000m * 9 / 180, await Idle(), 2);
+        Assert.Equal(before - 4400, await Idle(), 2);
+    }
+
+    [Fact]
     public async Task An_approved_rate_changes_product_cost_from_its_day()
     {
         var (admin, finance) = (await server.SignIn("admin"), await server.SignIn("finance"));
@@ -205,12 +224,13 @@ public class CostTests(CostServer server) : IClassFixture<CostServer>
             foreach (var field in new[] { "salesTry", "productTry", "managementTry", "profitTry" })
                 Assert.Equal(N(total, field), List(profit, by).Sum(r => N(r, field)), 2);
         Assert.Equal(N(total, "salesTry") - N(total, "productTry") - N(total, "deliveryTry") - N(total, "managementTry"), N(total, "profitTry"), 2);
+        Assert.Equal(N(total, "profitTry") - N(profit, "notChargedTry") - N(profit, "idleWagesTry"), N(profit, "netTry"), 2);
         Assert.Equal(List(await Get(sales, "/reports?months=6"), "months").Sum(m => N(m, "salesTry")), N(total, "salesTry"), 2);
         Assert.All(List(profit, "orders"), o => Assert.Equal("Jobs", o.GetProperty("basis").GetString()));
 
         using var book = new XLWorkbook(new MemoryStream(await sales.GetByteArrayAsync("/api/costs/profit.xlsx?months=6&lang=en")));
         Assert.Equal(["Products", "Customers", "Orders"], book.Worksheets.Select(w => w.Name));
-        Assert.Equal((double)Math.Round(N(total, "profitTry"), 2), book.Worksheet("Products").LastRowUsed()!.Cell(7).GetDouble(), 2);
+        Assert.Equal((double)Math.Round(N(profit, "netTry"), 2), book.Worksheet("Products").LastRowUsed()!.Cell(7).GetDouble(), 2);
         Assert.Equal(List(profit, "orders").Count() + 1, book.Worksheet("Orders").LastRowUsed()!.RowNumber());
         Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("warehouse")).GetAsync("/api/costs/profit?months=6")).StatusCode);
     }

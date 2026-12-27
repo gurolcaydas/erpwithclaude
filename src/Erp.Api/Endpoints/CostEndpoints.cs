@@ -42,7 +42,7 @@ public static class CostEndpoints
             return new
             {
                 picture.From, picture.To, picture.Departments, picture.NotShared, picture.ManagementTry, picture.Problems,
-                Production = picture.Production.Select(p => new { p.DepartmentId, p.Month, p.Amounts.Own, p.Amounts.Shared, p.Amounts.Spent, p.Amounts.Hours, p.Amounts.Machine, p.Amounts.Overhead, p.Amounts.NotCharged, p.PaidHours }),
+                Production = picture.Production.Select(p => new { p.DepartmentId, p.Month, p.Amounts.Own, p.Amounts.Shared, p.Amounts.Spent, p.Amounts.Hours, p.Amounts.Machine, p.Amounts.Overhead, p.Amounts.NotCharged, p.PaidHours, p.IdleWages }),
                 Suggested = picture.Production.Where(p => p.Month < running).GroupBy(p => p.DepartmentId).Select(x =>
                 {
                     var sum = new OverheadBalance(x.Sum(p => p.Amounts.Own), x.Sum(p => p.Amounts.Shared), x.Sum(p => p.Amounts.Hours), x.Sum(p => p.Amounts.Machine), x.Sum(p => p.Amounts.Overhead));

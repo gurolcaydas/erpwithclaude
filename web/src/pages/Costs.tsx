@@ -8,7 +8,7 @@ import { Tile } from './Reports'
 interface Line { departmentId: number; kind: string; amount: number }
 interface Bill { id: number; number: string; party: string; date: string; net: number; currency: string; note: string }
 interface Expense { id: number; date: string; departmentId: number; kind: string; amount: number; note: string; createdBy: string }
-interface Production { departmentId: number; month: string; own: number; shared: number; spent: number; hours: number; machine: number; overhead: number; notCharged: number; paidHours: number }
+interface Production { departmentId: number; month: string; own: number; shared: number; spent: number; hours: number; machine: number; overhead: number; notCharged: number; paidHours: number; idleWages: number }
 interface Share { id: number; fromDepartmentId: number; toDepartmentId: number; pct: number; validFrom: string; validTo: string | null }
 interface Costs {
   from: string; to: string; problems: string[]; companyPct: number
@@ -18,7 +18,7 @@ interface Costs {
   toBook: (Bill & { suggested: Line[] })[]; booked: (Bill & { notExpense: boolean; lines: Line[] })[]; expenses: Expense[]
 }
 interface ProfitRow { name: string; nameEn: string; customer: string; quantity: number; salesTry: number; productTry: number | null; deliveryTry: number; managementTry: number; profitTry: number | null; basis: string | null; unknown: number; pct: number | null }
-interface Profit { from: string; to: string; products: ProfitRow[]; customers: ProfitRow[]; orders: ProfitRow[]; total: ProfitRow; notChargedTry: number; problems: string[] }
+interface Profit { from: string; to: string; products: ProfitRow[]; customers: ProfitRow[]; orders: ProfitRow[]; total: ProfitRow; notChargedTry: number; idleWagesTry: number; managementLeftTry: number; netTry: number | null; netPct: number | null; problems: string[] }
 
 const kinds = ['Wages', 'Rent', 'Energy', 'Maintenance', 'Depreciation', 'Transport', 'Insurance', 'Office', 'Services', 'Other']
 const tabs: { key: string; label: Text; needs: string }[] = [
@@ -54,21 +54,25 @@ function ProfitTab({ months }: { months: number }) {
   const cells = (r: ProfitRow) => <><td className="n">{num(r.quantity)}</td><td className="n">{money(r.salesTry)}{r.unknown !== 0 && r.basis === null && <small>{t('costs.unknown', { n: money(r.unknown) })}</small>}</td><td className="n">{amount(r.productTry)}</td><td className="n">{money(r.deliveryTry)}</td><td className="n">{money(r.managementTry)}</td>
     <td className={'n' + ((r.profitTry ?? 0) < 0 ? ' late' : '')}><b>{amount(r.profitTry)}</b></td><td className={'n' + ((r.pct ?? 0) < 0 ? ' late' : '')}>{pct(r)}</td></>
   const all = data.total
+  const less = ([['costs.notChargedTile', data.notChargedTry], ['costs.idleTile', data.idleWagesTry], ['costs.management', data.managementLeftTry]] as const).filter(([, n]) => Math.round(n))
   return (
     <>
       <p className="muted">{t('costs.profitHint')}</p>
       <Problems list={data.problems} />
       <dl className="tiles">
         <Tile label={t('costs.sales')} value={`${money(all.salesTry)} TRY`} note={`${date(data.from)} – ${date(data.to)}`} />
-        <Tile label={t('costs.netProfit')} value={`${amount(all.profitTry)} TRY`} note={pct(all)} late={(all.profitTry ?? 0) < 0} />
+        <Tile label={t('costs.netProfit')} value={`${amount(data.netTry)} TRY`} note={data.netPct === null ? '–' : percent(data.netPct / 100)} late={(data.netTry ?? 0) < 0} />
         <Tile label={t('costs.notChargedTile')} value={`${money(data.notChargedTry)} TRY`} note={t(data.notChargedTry >= 0 ? 'costs.notChargedNote' : 'costs.overChargedNote')} />
+        <Tile label={t('costs.idle')} value={`${money(data.idleWagesTry)} TRY`} note={t('costs.idleNote')} />
         {all.unknown > 0 && <Tile label={t('costs.unknownTile')} value={`${money(all.unknown)} TRY`} note={t('costs.unknownNote')} late />}
       </dl>
       <div className="title"><div className="tabs" role="group" aria-label={t('costs.by')}>{(['products', 'customers', 'orders'] as const).map(x => <button key={x} aria-pressed={x === by} onClick={() => setBy(x)}>{t(`costs.${x}`)}</button>)}</div>
         <a href={`/api/costs/profit.xlsx?months=${months}&lang=${lang}`}>{t('reports.excel')}</a></div>
-      <Table head={[t(by === 'products' ? 'product' : by === 'customers' ? 'customer' : 'order'), '#' + t('quantity'), '#' + t('costs.sales'), '#' + t('costs.product'), '#' + t('costs.delivery'), '#' + t('costs.management'), '#' + t('costs.netProfit'), '#%']} empty={data[by].length === 0}>
+      <Table head={[t(by === 'products' ? 'product' : by === 'customers' ? 'customer' : 'order'), '#' + t('quantity'), '#' + t('costs.sales'), '#' + t('costs.product'), '#' + t('costs.delivery'), '#' + t('costs.management'), '#' + t('costs.profitBefore'), '#%']} empty={data[by].length === 0}>
         {[...data[by].map((r, i) => <tr key={i}><td><b>{lang === 'tr' ? r.name : r.nameEn}</b>{r.customer && <small>{r.customer}</small>}{r.basis && r.basis !== 'Jobs' && <small className={r.basis === 'Missing' ? 'late' : ''}>{dynamic('costs.basis.' + r.basis)}</small>}</td>{cells(r)}</tr>),
-          <tr key="sum" className="sum"><td>{t('total')} (TRY)</td>{cells(all)}</tr>]}
+          <tr key="sum" className="sum"><td>{t('total')} (TRY)</td>{cells(all)}</tr>,
+          ...less.map(([key, n]) => <tr key={key}><td colSpan={6}>{t(key)}</td><td className="n">{money(-n)}</td><td /></tr>),
+          <tr key="net" className="sum"><td colSpan={6}>{t('costs.netProfit')} (TRY)</td><td className={'n' + ((data.netTry ?? 0) < 0 ? ' late' : '')}>{amount(data.netTry)}</td><td className={'n' + ((data.netPct ?? 0) < 0 ? ' late' : '')}>{data.netPct === null ? '–' : percent(data.netPct / 100)}</td></tr>]}
       </Table>
     </>
   )
@@ -102,9 +106,9 @@ function Overhead({ data, reload }: { data: Costs; reload: () => void }) {
   const rows = departments.of('Production').map(d => {
     const own = data.production.filter(p => p.departmentId === d.id && inMonth(p))
     const sum = (of: (p: Production) => number) => total(own, of)
-    return { id: d.id, own: sum(p => p.own), shared: sum(p => p.shared), spent: sum(p => p.spent), machine: sum(p => p.machine), overhead: sum(p => p.overhead), notCharged: sum(p => p.notCharged), hours: sum(p => p.hours), paid: sum(p => p.paidHours) }
+    return { id: d.id, own: sum(p => p.own), shared: sum(p => p.shared), spent: sum(p => p.spent), machine: sum(p => p.machine), overhead: sum(p => p.overhead), notCharged: sum(p => p.notCharged), hours: sum(p => p.hours), paid: sum(p => p.paidHours), idle: sum(p => p.idleWages) }
   })
-  const cells = (r: Omit<(typeof rows)[0], 'id'>) => <><td className="n">{money(r.own)}</td><td className="n">{money(r.shared)}</td><td className="n"><b>{money(r.spent)}</b></td><td className="n">{money(r.machine)}</td><td className="n">{money(r.overhead)}</td><td className="n"><b>{money(r.notCharged)}</b></td>
+  const cells = (r: Omit<(typeof rows)[0], 'id'>) => <><td className="n">{money(r.own)}</td><td className="n">{money(r.shared)}</td><td className="n"><b>{money(r.spent)}</b></td><td className="n">{money(r.machine)}</td><td className="n">{money(r.overhead)}</td><td className="n"><b>{money(r.notCharged)}</b></td><td className="n">{money(r.idle)}</td>
     <td className="n">{num(r.hours, 1)} / {num(r.paid, 0)}{r.paid > 0 && <small>{percent(r.hours / r.paid)}</small>}</td></>
   const add = (of: (r: (typeof rows)[0]) => number) => total(rows, of)
   const notShared = data.notShared.filter(inMonth)
@@ -127,9 +131,9 @@ function Overhead({ data, reload }: { data: Costs; reload: () => void }) {
 
       <div className="title"><h2>{t('costs.balance')}</h2><Field label={t('field.Month')}><select value={month} onChange={e => setMonth(e.target.value)}><option value="">{t('all')}</option>{months.map(m => <option key={m} value={m}>{shortMonth(m)}</option>)}</select></Field></div>
       <p className="muted">{t('costs.balanceHint')}</p>
-      <Table head={[t('department'), '#' + t('costs.own'), '#' + t('costs.shared'), '#' + t('costs.spent'), '#' + t('costs.chargedMachine'), '#' + t('costs.chargedOverhead'), '#' + t('costs.notCharged'), '#' + t('costs.hours')]}>
+      <Table head={[t('department'), '#' + t('costs.own'), '#' + t('costs.shared'), '#' + t('costs.spent'), '#' + t('costs.chargedMachine'), '#' + t('costs.chargedOverhead'), '#' + t('costs.notCharged'), '#' + t('costs.idle'), '#' + t('costs.hours')]}>
         {[...rows.map(r => <tr key={r.id}><td>{departments.name(r.id)}</td>{cells(r)}</tr>),
-          <tr key="sum" className="sum"><td>{t('total')} (TRY)</td>{cells({ own: add(r => r.own), shared: add(r => r.shared), spent: add(r => r.spent), machine: add(r => r.machine), overhead: add(r => r.overhead), notCharged: add(r => r.notCharged), hours: add(r => r.hours), paid: add(r => r.paid) })}</tr>]}
+          <tr key="sum" className="sum"><td>{t('total')} (TRY)</td>{cells({ own: add(r => r.own), shared: add(r => r.shared), spent: add(r => r.spent), machine: add(r => r.machine), overhead: add(r => r.overhead), notCharged: add(r => r.notCharged), hours: add(r => r.hours), paid: add(r => r.paid), idle: add(r => r.idle) })}</tr>]}
       </Table>
       {notShared.length > 0 && <p className="answer warn">{t('costs.notShared', { n: money(total(notShared, x => x.amountTry)), d: [...new Set(notShared.map(x => departments.name(x.departmentId)))].join(', ') })} <a href="#/costs/shares">{t('costs.shares')}</a></p>}
 

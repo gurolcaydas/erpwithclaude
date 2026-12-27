@@ -11,7 +11,7 @@ The first numbered version. It is a prototype for trying out, not yet for real b
 - Departments with a type (production, support, management), each a cost centre. Bills and other expenses are booked to them, and support costs are shared over production
 - An hourly overhead rate for each department, suggested from real costs and used after finance approves it, in place of one percentage
 - Jobs keep their planned cost, production enters the parts really used, and the job shows why the cost is different
-- Net profit by product, customer and order, with an Excel file, and overhead spent against overhead charged for each month
+- Profit by product, customer and order, and the net profit after idle wages and costs that reached no job, with an Excel file, and overhead spent against overhead charged for each month
 - A schedule: drag jobs to another day or line, and see which orders become late before you save
 - Cost simulation: try a new exchange rate, supplier, material price, freight or labour cost, see the effect on cost and margin, and make a quote with the new prices
 - A dashboard as the first page: what needs attention for your role, the next deliveries and shipments, how busy the lines are, and sales for roles that may see costs
