@@ -11,13 +11,22 @@ public enum CostBasis { Jobs, Partly, Calculated, Missing }
 /// <param name="Name">The order, product or customer.</param>
 /// <param name="ProductTry">Null when a price or rate is missing. The rest of the row is then empty too.</param>
 /// <param name="ManagementTry">Its part of the management and sales departments, in proportion to the sales.</param>
+/// <param name="ProfitTry">Before the costs that belong to no sale: overhead in no job and idle wages.</param>
 /// <param name="Unknown">Sales of orders without a known cost. They are in no other amount of the row.</param>
 public record ProfitRow(string Name, string NameEn, string Customer, decimal Quantity, decimal SalesTry, decimal? ProductTry, decimal DeliveryTry, decimal ManagementTry, decimal? ProfitTry, CostBasis? Basis, decimal Unknown)
 {
     public decimal? Pct => ProfitTry is { } p && SalesTry - Unknown is not 0 and var known ? p / known * 100 : null;
 }
 
-public record ProfitReport(DateOnly From, DateOnly To, List<ProfitRow> Products, List<ProfitRow> Customers, List<ProfitRow> Orders, ProfitRow Total, decimal NotChargedTry, List<string> Problems);
+/// <param name="NotChargedTry">Production and support costs in no job. Negative when the jobs were charged more than was spent.</param>
+/// <param name="IdleWagesTry">Production wages for hours on no job.</param>
+/// <param name="ManagementLeftTry">Management costs that no sale could carry, because nothing was sold.</param>
+public record ProfitReport(DateOnly From, DateOnly To, List<ProfitRow> Products, List<ProfitRow> Customers, List<ProfitRow> Orders, ProfitRow Total, decimal NotChargedTry, decimal IdleWagesTry, decimal ManagementLeftTry, List<string> Problems)
+{
+    /// <summary>What the company really kept. Null when no sale has a known cost.</summary>
+    public decimal? NetTry => (Orders.Count == 0 ? 0 : Total.ProfitTry) - NotChargedTry - IdleWagesTry - ManagementLeftTry;
+    public decimal? NetPct => NetTry is { } n && Total.SalesTry - Total.Unknown is not 0 and var known ? n / known * 100 : null;
+}
 
 /// <summary>What is left of each sale when every cost is counted.</summary>
 public class ProfitService(ErpDb db, PlanningService planning, JobCostService jobs, CostService costs)
@@ -83,7 +92,7 @@ public class ProfitService(ErpDb db, PlanningService planning, JobCostService jo
         List<ProfitRow> Group<T>(Func<Sale, T> key, Func<Sale, (string, string)> name) =>
             sales.GroupBy(key).Select(g => Row(g.ToList(), name(g.First()).Item1, name(g.First()).Item2, "")).OrderByDescending(r => r.SalesTry).ToList();
         return new(from, today, Group(s => s.Order.ItemId, s => ($"{s.Order.Item!.Code} · {s.Order.Item.Name}", $"{s.Order.Item.Code} · {s.Order.Item.NameEn}")), Group(s => s.Order.CustomerId, s => (s.Order.Customer!.Name, s.Order.Customer.Name)),
-            sales.OrderByDescending(s => s.Order.Id).Select(s => Row([s], s.Order.Number, s.Order.Number, s.Order.Customer!.Name, s.Basis)).ToList(), Row(sales, "", "", ""), picture.NotCharged, problems.Distinct().ToList());
+            sales.OrderByDescending(s => s.Order.Id).Select(s => Row([s], s.Order.Number, s.Order.Number, s.Order.Customer!.Name, s.Basis)).ToList(), Row(sales, "", "", ""), picture.NotCharged, picture.IdleWages, all > 0 ? 0 : picture.ManagementTry, problems.Distinct().ToList());
 
         (CostBasis, decimal?) UnitCost(CustomerOrder order, DateOnly on, List<JobResult> own)
         {
@@ -122,7 +131,7 @@ public class ProfitService(ErpDb db, PlanningService planning, JobCostService jo
         void Page(string title, string first, List<ProfitRow> rows, bool orders)
         {
             var page = book.AddWorksheet(title);
-            List<string> heads = [first, T("Miktar", "Quantity"), T("Satış (TRY)", "Sales (TRY)"), T("Ürün maliyeti", "Product cost"), T("Teslimat", "Delivery"), T("Yönetim ve satış payı", "Management and sales"), T("Net kâr", "Net profit"), T("Net kâr %", "Net profit %"), T("Maliyeti bilinmeyen satış", "Sales without a known cost")];
+            List<string> heads = [first, T("Miktar", "Quantity"), T("Satış (TRY)", "Sales (TRY)"), T("Ürün maliyeti", "Product cost"), T("Teslimat", "Delivery"), T("Yönetim ve satış payı", "Management and sales"), T("Kâr", "Profit"), T("Kâr %", "Profit %"), T("Maliyeti bilinmeyen satış", "Sales without a known cost")];
             if (orders) heads.AddRange([T("Müşteri", "Customer"), T("Maliyet kaynağı", "Cost from")]);
             for (var c = 0; c < heads.Count; c++) page.Cell(1, c + 1).Value = heads[c];
             page.Row(1).Style.Font.SetBold();
@@ -137,6 +146,17 @@ public class ProfitService(ErpDb db, PlanningService planning, JobCostService jo
                 if (!orders) continue;
                 page.Cell(at, 10).SetValue(x.Customer);
                 page.Cell(at, 11).SetValue(x.Basis switch { CostBasis.Jobs => T("İş emirleri", "Jobs"), CostBasis.Partly => T("Kısmen iş emirleri", "Partly jobs"), CostBasis.Calculated => T("Hesaplanan", "Calculated"), _ => T("Bilinmiyor", "Not known") });
+            }
+            if (!orders)
+            {
+                (string, decimal?)[] below = [(T("Hiçbir işe yansımayan gider", "Costs in no job"), -r.NotChargedTry), (T("Üretimde boş geçen saatlerin ücreti", "Idle wages in production"), -r.IdleWagesTry), (T("Yönetim ve satış", "Management and sales"), -r.ManagementLeftTry), (T("Net kâr", "Net profit"), r.NetTry)];
+                foreach (var (name, amount) in below.Where(b => b.Item2 != 0))
+                {
+                    page.Cell(++at, 1).SetValue(name);
+                    if (amount is { } a) page.Cell(at, 7).Value = Math.Round(a, 2);
+                }
+                if (r.NetPct is { } pct) page.Cell(at, 8).Value = Math.Round(pct, 2);
+                page.Row(at).Style.Font.SetBold();
             }
             page.Range(2, 3, Math.Max(2, at), 10).Style.NumberFormat.Format = "#,##0.00";
             page.Columns().AdjustToContents(8d, 60d);

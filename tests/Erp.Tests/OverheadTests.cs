@@ -46,6 +46,14 @@ public class OverheadTests
     }
 
     [Fact]
+    public void Idle_wages_are_the_paid_hours_on_no_job()
+    {
+        Assert.Equal(27000, Overheads.IdleWages(36000, 180, 45)); // a quarter of the month was on jobs
+        Assert.Equal(0, Overheads.IdleWages(36000, 180, 200));
+        Assert.Equal(0, Overheads.IdleWages(0, 0, 8));
+    }
+
+    [Fact]
     public void A_corrected_amount_is_split_like_before_to_the_cent()
     {
         Assert.Equal([33.33m, 33.33m, 33.34m], Overheads.Split(100, [1, 1, 1]));

@@ -55,6 +55,9 @@ public static class Overheads
         return sum;
     }
 
+    /// <summary>The part of a wage that is paid for hours on no job. Overtime is paid on top of the wage, so it does not count as worked here.</summary>
+    public static decimal IdleWages(decimal wage, decimal paidHours, decimal workedHours) => paidHours > 0 ? wage * Math.Max(0, 1 - workedHours / paidHours) : wage;
+
     /// <summary>Divides an amount in the same proportions as the parts, to the cent. The last part takes the rounding.</summary>
     public static List<decimal> Split(decimal amount, IReadOnlyList<decimal> parts)
     {
