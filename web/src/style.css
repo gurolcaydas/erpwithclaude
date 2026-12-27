@@ -113,3 +113,4 @@ h2 > small { margin-left: 10px; font-weight: 400; } .answer.warn a { color: inhe
 @media (max-width: 860px) { .board-name { width: 112px; padding: 6px 8px; font-size: 12px; } }
 .board .bar.dim { opacity: .25; } .board .bar.lifted { opacity: .35; } .board .bar.ghost { z-index: 2; background: var(--accent); color: #fff; pointer-events: none; }
 .legend i.bar-key { width: 22px; font: 700 11px/13px system-ui; text-align: center; color: var(--bad); } .legend .bar-key.lateBar { border: 1px solid var(--bad); } .legend .closed-key { background: #dfe4e8; } .legend .used-key { height: 4px; background: var(--s2); vertical-align: 2px; }
+td .inline select { width: auto; }

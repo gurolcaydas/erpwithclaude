@@ -32,6 +32,15 @@ The rules behind the plan, the costs, the documents and the books. Read this bef
 - Subcontracted work is part of the job cost: every piece that comes back is charged, spoiled ones too, at the price and exchange rate of the day it was sent.
 - Stock and time entries cannot be changed, only corrected with a new entry. Prices, BOM lines, wages and rates have validity dates.
 
+## Cost simulation
+
+- It uses the same rules as a quote, with other rates, suppliers or prices. Without a change it gives the same cost and margin as the quote. Nothing is saved.
+- Parts are costed at the price of buying them now, not at the price paid for what is in stock.
+- A typed purchase price replaces the whole price list of that part, and the general change of purchase prices does not touch it. A part without a supplier is taken as delivered to our door at the typed price.
+- The freight change covers freight, origin charges and forwarding fees on purchases. Customs broker fees stay. Overhead follows labour, because it is a share of labour and machine cost.
+- An exchange rate also changes the revenue when the quote is in that currency.
+- Only roles that may see costs can open it. Price lists are shown only to roles that may see purchase prices.
+
 ## Orders, invoices and despatch notes
 
 - Cancelling an order, fully or partly, needs a reason. Parts bought for that order are proposed as charges. Sales can change the list, and Finance checks it before it becomes an invoice.

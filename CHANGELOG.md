@@ -7,6 +7,7 @@ What users notice, newest first. There is no numbered release yet.
 ### Added
 
 - A schedule: drag jobs to another day or line, and see which orders become late before you save
+- Cost simulation: try a new exchange rate, supplier, material price, freight or labour cost, see the effect on cost and margin, and make a quote with the new prices
 - A dashboard as the first page: what needs attention for your role, the next deliveries and shipments, how busy the lines are, and sales for roles that may see costs
 - Excel import for departments, suppliers, parts, bills of materials, prices and stock, with a check before saving
 - A start without sample data (`sh start.sh empty`), and a guide for moving your own data in English and Turkish

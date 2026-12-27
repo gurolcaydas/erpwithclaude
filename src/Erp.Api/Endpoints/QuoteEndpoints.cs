@@ -41,25 +41,12 @@ public static class QuoteEndpoints
             var behind = Planner.Run(data with { Orders = [.. data.Orders, .. asked.Select(o => o with { PromisedDate = last.AddDays(1) })] }, planning.Today, null);
             try
             {
-                var costing = new Costing(data, planning.Today);
-                var rate = costing.ToTry(1, q.Currency);
-                var costs = q.Lines.Select(l => costing.Cost(l.ItemId, l.Quantity).Total).ToList();
-                var charges = costing.Selling(new DeliveryCharges(q.Terms, q.Currency, q.OriginCharges, q.Freight, q.Insurance, 0, q.ImportFees), 0).Total;
-                var duty = q.Terms.SellerPaysImport() ? q.ImportDutyPct / 100 : 0;
-                if (1 - r.TargetMarginPct / 100 - duty <= 0) throw new RuleException("quote_margin");
+                var charges = new DeliveryCharges(q.Terms, q.Currency, q.OriginCharges, q.Freight, q.Insurance, q.ImportDutyPct, q.ImportFees);
+                if (!QuoteCosting.Reachable(charges, r.TargetMarginPct)) throw new RuleException("quote_margin");
                 return new
                 {
-                    Lines = q.Lines.Select((l, i) =>
-                    {
-                        var cost = costs[i] + (costs.Sum() == 0 ? 0 : charges * costs[i] / costs.Sum());
-                        var revenue = l.Quantity * l.UnitPrice * rate;
-                        return new
-                        {
-                            CostTry = cost, UnitCost = Math.Round(cost / l.Quantity / rate, 2),
-                            SuggestedPrice = Math.Ceiling(cost / (1 - r.TargetMarginPct / 100 - duty) / l.Quantity / rate * 100) / 100,
-                            MarginPct = revenue == 0 ? (decimal?)null : (revenue * (1 - duty) - cost) / revenue * 100,
-                        };
-                    }).ToList(),
+                    Lines = QuoteCosting.Price(new Costing(data, planning.Today), q.Lines.Select(l => new QuoteItem(l.ItemId, l.Quantity, l.UnitPrice)).ToList(), charges, r.TargetMarginPct)
+                        .Select(l => new { l.CostTry, l.UnitCost, l.SuggestedPrice, l.MarginPct }).ToList(),
                     ExpectedDate = onDate.Orders.Where(o => o.OrderId < 0).Max(o => o.ExpectedDate),
                     // Dates that hold if every order we already have goes first.
                     SafeDate = behind.Orders.Where(o => o.OrderId < 0).Max(o => o.ExpectedDate),

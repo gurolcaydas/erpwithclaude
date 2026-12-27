@@ -375,6 +375,52 @@ public partial class ApiTests(ErpServer server) : IClassFixture<ErpServer>
     }
 
     [Fact]
+    public async Task A_cost_simulation_starts_at_the_cost_of_the_quote_and_saves_nothing()
+    {
+        var planning = await server.SignIn("planning");
+        var sales = await server.SignIn("sales");
+        var (bike, drive) = (await ItemId(sales, "BIKE-CITY"), await ItemId(sales, "DRIVE-7"));
+        object Simulation(object rates, object[] parts, int quantity = 60) => new
+        {
+            currency = "EUR", terms = "DAP", originCharges = 250, freight = 1400, insurance = 60, importDutyPct = 0, importFees = 0, lines = new[] { new { itemId = bike, quantity, unitPrice = 285 } }, targetMarginPct = 25,
+            rates, parts, materialPct = 0, freightPct = 0, labourPct = 0, subcontractPct = 0,
+        };
+        static decimal Of(JsonElement e, string side, string name) => e.GetProperty(side).GetProperty(name).GetDecimal();
+        static JsonElement Part(JsonElement e, int id) => e.GetProperty("parts").EnumerateArray().Single(p => p.GetProperty("itemId").GetInt32() == id);
+
+        var same = await Post(sales, "/cost-simulation", Simulation(new { }, []));
+        Assert.Equal(same.GetProperty("today").GetRawText(), same.GetProperty("simulated").GetRawText());
+        var quote = await Post(sales, "/quotes/price", new
+        {
+            quote = new { customerId = 1, validUntil = ErpServer.Today, currency = "EUR", deliveryDate = ErpServer.Today.AddDays(90), deliveryDays = 8, terms = "DAP", originCharges = 250, freight = 1400, insurance = 60, importDutyPct = 0, importFees = 0, note = "",
+                lines = new[] { new { itemId = bike, quantity = 60, unitPrice = 285 } } }, targetMarginPct = 25,
+        });
+        Assert.Equal(quote.GetProperty("lines")[0].GetProperty("marginPct").GetDecimal(), Of(same, "today", "marginPct"));
+
+        // The parts and the rest of the cost add up, and only the USD parts move with the dollar.
+        var dollar = await Post(sales, "/cost-simulation", Simulation(new Dictionary<string, decimal> { ["USD"] = 54 }, []));
+        var moved = dollar.GetProperty("parts").EnumerateArray().Sum(p => p.GetProperty("costAfter").GetDecimal() - p.GetProperty("costBefore").GetDecimal());
+        Assert.InRange(Of(dollar, "today", "profitTry") - Of(dollar, "simulated", "profitTry") - moved, -0.01m, 0.01m);
+        Assert.True(moved > 0);
+        var saddle = Part(dollar, await ItemId(sales, "SADDLE"));
+        Assert.Equal(saddle.GetProperty("costBefore").GetDecimal(), saddle.GetProperty("costAfter").GetDecimal());
+
+        // Another supplier. Sales sees who and how long, but not the price list.
+        var german = Part(same, drive).GetProperty("options").EnumerateArray().Single(o => !o.GetProperty("inPlan").GetBoolean() && o.GetProperty("mode").GetString() == "Road");
+        Assert.Equal(JsonValueKind.Null, german.GetProperty("listPrice").ValueKind);
+        object chosen = new { itemId = drive, supplierPartId = german.GetProperty("supplierPartId").GetInt32(), routeId = german.GetProperty("routeId").GetInt32() };
+        var switched = await Post(planning, "/cost-simulation", Simulation(new { }, [chosen]));
+        Assert.Equal(44, Part(switched, drive).GetProperty("options").EnumerateArray().Single(o => o.GetProperty("supplierPartId").GetInt32() == german.GetProperty("supplierPartId").GetInt32()).GetProperty("listPrice").GetProperty("price").GetDecimal());
+        Assert.NotEqual(Part(switched, drive).GetProperty("costBefore").GetDecimal(), Part(switched, drive).GetProperty("costAfter").GetDecimal());
+        Assert.Equal(same.GetRawText(), (await Post(sales, "/cost-simulation", Simulation(new { }, []))).GetRawText());
+
+        Assert.Equal("route_invalid", await Problem(await sales.PostAsJsonAsync("/api/cost-simulation", Simulation(new { }, [new { itemId = drive, supplierPartId = 9999, routeId = 1 }]))));
+        Assert.Equal("simulation_invalid", await Problem(await sales.PostAsJsonAsync("/api/cost-simulation", Simulation(new Dictionary<string, decimal> { ["USD"] = 0 }, []))));
+        Assert.Equal("currency_unknown", await Problem(await sales.PostAsJsonAsync("/api/cost-simulation", Simulation(new Dictionary<string, decimal> { ["XYZ"] = 5 }, []))));
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await server.SignIn("warehouse")).PostAsJsonAsync("/api/cost-simulation", Simulation(new { }, []))).StatusCode);
+    }
+
+    [Fact]
     public async Task Cancelling_part_of_an_order_charges_the_parts_bought_for_it()
     {
         var admin = await server.SignIn("admin");

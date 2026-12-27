@@ -2,27 +2,28 @@ import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
 import { PriceHint } from '../prices'
-import type { Quote, QuoteBody } from '../types'
+import type { Meta, Quote, QuoteBody } from '../types'
 import { addDays, Confirm, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Table, useAction, type FieldSpec } from '../ui'
 import { useProducts, useSaleFields } from './Orders'
 
 const colours = { Draft: 'warn', Sent: 'good', Accepted: 'good', Declined: 'bad' }
 
+export const emptyQuote = (meta: Meta): QuoteBody => ({
+  customerId: 0, validUntil: addDays(meta.today, 30), currency: 'TRY', deliveryDate: addDays(meta.today, 60), deliveryDays: 2, terms: 'EXW', originCharges: 0, freight: 0, insurance: 0, importDutyPct: 0, importFees: 0, note: '',
+  lines: [{ itemId: 0, quantity: 10, unitPrice: 0 }],
+})
+
 export function QuotesPage() {
-  const { t, date, num, price, lang, meta, dynamic } = useApp()
+  const { t, date, num, price, lang, meta, dynamic, can } = useApp()
   const { data, error, reload } = useData<Quote[]>('/quotes')
   const [editing, setEditing] = useState<QuoteBody & { id?: number; number?: string }>()
   const [accepting, setAccepting] = useState<Quote>()
   const action = useAction()
   if (!data) return <Loading error={error} />
   const status = (q: Quote, status: string) => action.run(async () => { await call('POST', `/quotes/${q.id}/status`, { status }); reload() })
-  const empty: QuoteBody = {
-    customerId: 0, validUntil: addDays(meta.today, 30), currency: 'TRY', deliveryDate: addDays(meta.today, 60), deliveryDays: 2, terms: 'EXW', originCharges: 0, freight: 0, insurance: 0, importDutyPct: 0, importFees: 0, note: '',
-    lines: [{ itemId: 0, quantity: 10, unitPrice: 0 }],
-  }
   return (
     <>
-      <div className="title"><h1>{t('nav.quotes')}</h1><button className="primary" onClick={() => setEditing(empty)}>{t('quotes.new')}</button></div>
+      <div className="title"><h1>{t('nav.quotes')}</h1><button className="primary" onClick={() => setEditing(emptyQuote(meta))}>{t('quotes.new')}</button></div>
       {action.problem}
       <Table head={[t('quotes.quote'), t('product'), '#' + t('total'), t('quotes.validUntil'), t('quotes.delivery'), t('status'), '']}>
         {data.map(q => {
@@ -34,8 +35,8 @@ export function QuotesPage() {
               <td className="n"><b>{price(q.lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0))} {q.currency}</b><small>{q.terms}</small></td>
               <td className={expired ? 'late' : ''}>{date(q.validUntil)}{expired && <small className="late">{t('quotes.expired')}</small>}</td><td>{date(q.deliveryDate)}</td>
               <td><span className={`tag ${colours[q.status]}`}>{dynamic('quotes.' + q.status)}</span>{q.orders.map(o => <small key={o}>{o}</small>)}</td>
-              <td className="n buttons">
-                <span className="files"><a href={`/api/quotes/${q.id}/document.pdf?lang=${lang}`}>PDF</a><a href={`/api/quotes/${q.id}/document.docx?lang=${lang}`}>Word</a><a href={mail} title={t('supply.emailHint')}>{t('supply.email')}</a></span>
+              <td className="n buttons wrap">
+                <span className="files"><a href={`/api/quotes/${q.id}/document.pdf?lang=${lang}`}>PDF</a><a href={`/api/quotes/${q.id}/document.docx?lang=${lang}`}>Word</a><a href={mail} title={t('supply.emailHint')}>{t('supply.email')}</a>{can('ViewCosts') && <a href={`#/simulation/${q.id}`}>{t('simulation.open')}</a>}</span>
                 {q.status === 'Draft' && <><button onClick={() => setEditing(q)}>{t('edit')}</button><button disabled={action.busy} onClick={() => status(q, 'Sent')}>{t('quotes.markSent')}</button></>}
                 {q.status === 'Sent' && <><button disabled={action.busy} onClick={() => status(q, 'Draft')}>{t('quotes.reopen')}</button><button disabled={action.busy} onClick={() => status(q, 'Declined')}>{t('quotes.markDeclined')}</button>
                   {!expired && <button className="primary" onClick={() => setAccepting(q)}>{t('quotes.accept')}</button>}</>}
@@ -51,7 +52,7 @@ export function QuotesPage() {
 
 interface Price { lines: { costTry: number; unitCost: number; suggestedPrice: number; marginPct: number | null }[]; expectedDate: string; safeDate: string; delays: { number: string; customer: string; before: string; after: string }[] }
 
-function QuoteForm({ quote, onClose, onDone }: { quote: QuoteBody & { id?: number; number?: string }; onClose: () => void; onDone: () => void }) {
+export function QuoteForm({ quote, onClose, onDone }: { quote: QuoteBody & { id?: number; number?: string }; onClose: () => void; onDone: () => void }) {
   const { t, num, percent, date, meta, can } = useApp()
   const sale = useSaleFields()
   const products = useProducts()

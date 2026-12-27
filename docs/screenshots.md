@@ -24,6 +24,12 @@ A quote turns into an order with one button.
 
 ![Quotes](images/quotes.png)
 
+### Cost simulation
+
+What a new dollar rate and another supplier do to cost and margin, before you quote. Nothing is saved.
+
+![Cost simulation](images/cost-simulation.png)
+
 ### Sales prices
 
 Per customer, currency and quantity.

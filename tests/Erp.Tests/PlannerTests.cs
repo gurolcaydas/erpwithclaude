@@ -258,6 +258,53 @@ public class PlannerTests
         Assert.Equal(888.4m, after.Cost!.Total - before.Cost!.Total);           // 10% of 4,000 + 440 + 444 + 4,000 forwarding
     }
 
+    private static CostAssumptions Assume(Dictionary<string, decimal>? rates = null, Dictionary<int, SupplyOption>? supply = null, Dictionary<int, AssumedPrice>? prices = null) => new(rates ?? [], supply ?? [], prices ?? []);
+    private static CostBreakdown Simulated(CostAssumptions a, PlanningData? data = null) => new Costing(a.Apply(data ?? Data()), Today).Cost(Bike, 10);
+
+    // Today it is 6,200 material, 440 freight, 444 duty, 6,000 fees, 800 labour, 400 machine, 120 overhead: see Cost_rolls_up_through_all_levels.
+    [Fact]
+    public void A_simulated_exchange_rate_changes_only_what_is_paid_in_that_currency()
+    {
+        // 50 instead of 40: goods 5,000, freight 500 + 50, duty 10% of 5,550, forwarding 5,000 + 2,000 in TRY.
+        Assert.Equal(new CostBreakdown(7200, 550, 555, 7000, 800, 400, 0, 120), Simulated(Assume(new() { ["USD"] = 50 })));
+    }
+
+    [Fact]
+    public void Simulated_percentages_reach_their_own_part_of_the_cost()
+    {
+        Assert.Equal(new CostBreakdown(6200, 440, 444, 6000, 1000, 400, 0, 140), Simulated(Assume() with { LabourPct = 25 }));
+        // Freight 400 becomes 600 and forwarding 4,000 becomes 6,000. Insurance (40) and the broker (2,000) stay. Duty is 10% of 4,640.
+        Assert.Equal(new CostBreakdown(6200, 640, 464, 8000, 800, 400, 0, 120), Simulated(Assume() with { FreightPct = 50 }));
+        // Rims 2,200, spokes 220, frames 4,400. Insurance and duty follow the frames.
+        Assert.Equal(new CostBreakdown(6820, 444, 484.4m, 6000, 800, 400, 0, 120), Simulated(Assume() with { MaterialPct = 10 }));
+        var fason = Data() with { RoutingSteps = [new(Bike, 10, "Paint", null, 0, 0, 30, 2)] };
+        Assert.Equal(360, Simulated(Assume() with { SubcontractPct = 20 }, fason).Subcontract); // 10 x 30 + 20%
+    }
+
+    [Fact]
+    public void A_simulated_supplier_or_price_replaces_the_one_in_the_plan()
+    {
+        // Frames from a local supplier for 700 TRY: 2,000 + 200 + 7,000, and no import costs.
+        Assert.Equal(new CostBreakdown(9200, 0, 0, 0, 800, 400, 0, 120), Simulated(Assume(supply: new() { [Frame] = Local(Frame, 3, 4, 700) })));
+        // A typed price is not raised again by the general change: rims 20 x 90, spokes 220, frames 4,400.
+        Assert.Equal(6420, Simulated(Assume(prices: new() { [Rim] = new(90, "TRY") }) with { MaterialPct = 10 }).Material);
+        // A part without a supplier can be tried with a price.
+        var data = Data();
+        Assert.Equal(6200, Simulated(Assume(prices: new() { [Rim] = new(100, "TRY") }), data with { Supply = data.Supply.Where(s => s.Key != Rim).ToDictionary() }).Material);
+    }
+
+    [Fact]
+    public void A_quote_carries_its_delivery_charges_and_destination_duty()
+    {
+        // 10 bikes at 50 USD x 40 = 20,000. Cost 14,404 + 40 USD freight = 16,004. Destination duty 5% = 1,000. Left: 2,996.
+        var charges = new DeliveryCharges(Incoterm.DDP, "USD", 0, 40, 0, 5, 0);
+        var line = QuoteCosting.Price(new Costing(Data(), Today), [new(Bike, 10, 50)], charges, 20).Single();
+        Assert.Equal((16004, 20000, 2996), (line.CostTry, line.RevenueTry, line.ProfitTry));
+        Assert.Equal(14.98m, line.MarginPct);
+        Assert.Equal((40.01m, 53.35m), (line.UnitCost, line.SuggestedPrice)); // 16,004 / 75% / 10 / 40 = 53.347, rounded up
+        Assert.False(QuoteCosting.Reachable(charges, 95));
+    }
+
     [Fact]
     public void Missing_price_is_reported_and_not_treated_as_zero()
     {

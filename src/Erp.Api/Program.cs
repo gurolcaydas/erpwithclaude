@@ -69,6 +69,7 @@ api.MapPlan();
 api.MapSchedule();
 api.MapOrders();
 api.MapQuotes();
+api.MapSimulation();
 api.MapPrices();
 api.MapEDocuments();
 api.MapMoney();
