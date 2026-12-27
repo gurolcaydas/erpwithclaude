@@ -10,7 +10,8 @@ public record SupplierInput(string Code, string Name, string City, string Countr
 public record RouteInput(TransportMode Mode, Incoterm Terms, int TransitDays, int CustomsDays, string Currency, decimal OriginCharges, decimal FreightPerKg, decimal ForwardingFee, decimal InsurancePct, decimal CustomsFeeTry);
 public record EmployeeInput(string Code, string Name, int DepartmentId, bool Active);
 public record PayInput(decimal MonthlyCostTry, decimal WorkedHoursPerMonth, DateOnly ValidFrom);
-public record DepartmentInput(string Code, string Name, string NameEn);
+/// <param name="Type">Null keeps the type it has, and makes a new department a production one.</param>
+public record DepartmentInput(string Code, string Name, string NameEn, DepartmentType? Type = null);
 public record WorkCenterInput(string Code, string Name, string NameEn, int DepartmentId);
 public record HourlyRateInput(decimal LabourPerHourTry, decimal MachinePerHourTry, DateOnly ValidFrom);
 public record LineInput(string Code, string Name, string NameEn, int WorkCenterId, decimal Stations, List<int> ShiftIds, bool Active);
@@ -133,11 +134,19 @@ public static class RecordEndpoints
         }
         g.MapPost("/departments", (DepartmentInput r, ErpDb db) => Department(new Department { Code = "", Name = "", NameEn = "" }, r, db));
         g.MapPut("/departments/{id:int}", async (int id, DepartmentInput r, ErpDb db) => await Department(await db.Departments.FindAsync(id) ?? throw new NotFoundException(), r, db));
+        g.MapDelete("/departments/{id:int}", async (int id, ErpDb db) =>
+        {
+            var d = await db.Departments.FindAsync(id) ?? throw new NotFoundException();
+            if (await InUse(id, db) || await db.Employees.AnyAsync(e => e.DepartmentId == id) || await db.CostEntries.AnyAsync(c => c.DepartmentId == id)) throw new RuleException("in_use");
+            db.Remove(d);
+            await db.SaveChangesAsync();
+        });
 
         async Task Center(WorkCenterRow w, WorkCenterInput r, ErpDb db)
         {
             var code = Code(r.Code);
-            if (code == "" || string.IsNullOrWhiteSpace(r.Name) || !await db.Departments.AnyAsync(d => d.Id == r.DepartmentId)) throw new RuleException("record_invalid");
+            if (code == "" || string.IsNullOrWhiteSpace(r.Name) || await db.Departments.FindAsync(r.DepartmentId) is not { } department) throw new RuleException("record_invalid");
+            if (department.Type != DepartmentType.Production) throw new RuleException("department_production");
             if (await db.WorkCenters.AnyAsync(x => x.Id != w.Id && x.Code == code)) throw new RuleException("code_taken");
             (w.Code, w.Name, w.NameEn, w.DepartmentId) = (code, r.Name.Trim(), English(r.NameEn, r.Name), r.DepartmentId);
             if (w.Id == 0) db.Add(w);
@@ -221,25 +230,32 @@ public static class RecordEndpoints
         var code = Code(r.Code);
         if (code == "" || string.IsNullOrWhiteSpace(r.Name)) throw new RuleException("record_invalid");
         if (await db.Departments.AnyAsync(x => x.Id != d.Id && x.Code == code)) throw new RuleException("code_taken");
-        (d.Code, d.Name, d.NameEn) = (code, r.Name.Trim(), English(r.NameEn, r.Name));
+        var type = r.Type ?? d.Type;
+        if (d.Id != 0 && type != d.Type && await InUse(d.Id, db)) throw new RuleException("department_type");
+        (d.Code, d.Name, d.NameEn, d.Type) = (code, r.Name.Trim(), English(r.NameEn, r.Name), type);
     }
+
+    /// <summary>Something depends on what kind of department it is.</summary>
+    private static async Task<bool> InUse(int id, ErpDb db) => await db.WorkCenters.AnyAsync(w => w.DepartmentId == id) || await db.Items.AnyAsync(i => i.DepartmentId == id)
+        || await db.CostShares.AnyAsync(s => s.FromDepartmentId == id || s.ToDepartmentId == id) || await db.OverheadRates.AnyAsync(r => r.DepartmentId == id);
 
     /// <summary>Employees, wages, hourly rates, exchange rates and company details.</summary>
     private static void Money(IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("").Requires(Permission.ManageRates);
-        async Task<object> Employee(Employee e, EmployeeInput r, ErpDb db)
+        async Task<object> Employee(Employee e, EmployeeInput r, ErpDb db, PlanningService planning)
         {
             var code = Code(r.Code);
             if (code == "" || string.IsNullOrWhiteSpace(r.Name) || !await db.Departments.AnyAsync(d => d.Id == r.DepartmentId)) throw new RuleException("record_invalid");
             if (await db.Employees.AnyAsync(x => x.Id != e.Id && x.Code == code)) throw new RuleException("code_taken");
+            e.LeftOn = r.Active ? null : e.Active ? planning.Today : e.LeftOn;
             (e.Code, e.Name, e.DepartmentId, e.Active) = (code, r.Name.Trim(), r.DepartmentId, r.Active);
             if (e.Id == 0) db.Add(e);
             await db.SaveChangesAsync();
             return new { e.Id };
         }
-        g.MapPost("/employees", (EmployeeInput r, ErpDb db) => Employee(new Employee { Code = "", Name = "" }, r, db));
-        g.MapPut("/employees/{id:int}", async (int id, EmployeeInput r, ErpDb db) => await Employee(await db.Employees.FindAsync(id) ?? throw new NotFoundException(), r, db));
+        g.MapPost("/employees", (EmployeeInput r, ErpDb db, PlanningService planning) => Employee(new Employee { Code = "", Name = "" }, r, db, planning));
+        g.MapPut("/employees/{id:int}", async (int id, EmployeeInput r, ErpDb db, PlanningService planning) => await Employee(await db.Employees.FindAsync(id) ?? throw new NotFoundException(), r, db, planning));
         g.MapPost("/employees/{id:int}/pay", async (int id, PayInput r, ErpDb db) =>
         {
             if (!await db.Employees.AnyAsync(e => e.Id == id)) throw new NotFoundException();

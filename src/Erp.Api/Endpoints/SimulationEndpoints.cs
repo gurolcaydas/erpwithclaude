@@ -10,7 +10,7 @@ namespace Erp.Api.Endpoints;
 public record SimulatedPart(int ItemId, int? SupplierPartId, int? RouteId, decimal? Price, string? Currency);
 /// <param name="Rates">TRY for one unit, by currency. Currencies left out keep today's rate.</param>
 public record SimulationInput(string Currency, Incoterm Terms, decimal OriginCharges, decimal Freight, decimal Insurance, decimal ImportDutyPct, decimal ImportFees, List<QuoteLineInput> Lines, decimal TargetMarginPct,
-    Dictionary<string, decimal> Rates, List<SimulatedPart> Parts, decimal MaterialPct, decimal FreightPct, decimal LabourPct, decimal SubcontractPct);
+    Dictionary<string, decimal> Rates, List<SimulatedPart> Parts, decimal MaterialPct, decimal FreightPct, decimal LabourPct, decimal SubcontractPct, decimal OverheadPct = 0);
 
 /// <summary>What a new exchange rate, supplier or price does to cost and margin. Nothing is saved.</summary>
 public static class SimulationEndpoints
@@ -23,7 +23,7 @@ public static class SimulationEndpoints
             var items = data.Items.ToDictionary(i => i.Id);
             if (r.Lines.Count is 0 or > 100 || r.Lines.Any(l => l.Quantity <= 0 || l.UnitPrice < 0 || !items.ContainsKey(l.ItemId)) || r.TargetMarginPct is < 0 or >= 100
                 || r.OriginCharges < 0 || r.Freight < 0 || r.Insurance < 0 || r.ImportDutyPct < 0 || r.ImportFees < 0) throw new RuleException("simulation_invalid");
-            if (new[] { r.MaterialPct, r.FreightPct, r.LabourPct, r.SubcontractPct }.Any(p => p is < -100 or > 1000) || r.Rates.Any(x => x.Value is <= 0 or > 1_000_000)
+            if (new[] { r.MaterialPct, r.FreightPct, r.LabourPct, r.SubcontractPct, r.OverheadPct }.Any(p => p is < -100 or > 1000) || r.Rates.Any(x => x.Value is <= 0 or > 1_000_000)
                 || r.Parts.Any(p => p.Price is <= 0 or > 1_000_000_000) || r.Parts.DistinctBy(p => p.ItemId).Count() != r.Parts.Count) throw new RuleException("simulation_invalid");
             foreach (var currency in r.Rates.Keys.Concat(r.Parts.Where(p => p.Price is not null).Select(p => p.Currency ?? "")).Append(r.Currency).Distinct())
                 if (currency != "TRY" && data.ExchangeRates.All(x => x.Currency != currency)) throw new RuleException("currency_unknown", currency);
@@ -41,7 +41,7 @@ public static class SimulationEndpoints
             var supply = parts.Where(p => p.SupplierPartId is not null).ToDictionary(p => p.ItemId, p =>
                 options[p.ItemId].SingleOrDefault(o => o.SupplierPartId == p.SupplierPartId && o.RouteId == p.RouteId) ?? throw new RuleException("route_invalid"));
             var assumed = new CostAssumptions(r.Rates, supply, parts.Where(p => p.Price is not null).ToDictionary(p => p.ItemId, p => new AssumedPrice(p.Price!.Value, p.Currency!)),
-                r.MaterialPct, r.FreightPct, r.LabourPct, r.SubcontractPct).Apply(data);
+                r.MaterialPct, r.FreightPct, r.LabourPct, r.SubcontractPct, r.OverheadPct).Apply(data);
 
             var lines = r.Lines.Select(l => new QuoteItem(l.ItemId, l.Quantity, l.UnitPrice)).ToList();
             var (before, beforeProblem) = Price(data);

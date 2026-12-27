@@ -2,7 +2,32 @@ using Erp.Core;
 
 namespace Erp.Api.Data;
 
-public class Department { public int Id { get; set; } public required string Code { get; set; } public required string Name { get; set; } public required string NameEn { get; set; } }
+/// <summary>Production makes the products. Support works for production, and its costs reach the products through it. Management costs stay out of product costs.</summary>
+public enum DepartmentType { Production, Support, Management }
+
+/// <summary>A part of the company, and the place where costs are collected.</summary>
+public class Department
+{
+    public int Id { get; set; }
+    public required string Code { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    public DepartmentType Type { get; set; }
+
+    /// <summary>The usual support and management departments. Every factory can change them.</summary>
+    public static Department[] Offices() =>
+    [
+        new() { Code = "WARE", Name = "Depo", NameEn = "Warehouse", Type = DepartmentType.Support },
+        new() { Code = "QUAL", Name = "Kalite", NameEn = "Quality", Type = DepartmentType.Support },
+        new() { Code = "MAINT", Name = "Bakım", NameEn = "Maintenance", Type = DepartmentType.Support },
+        new() { Code = "PLAN", Name = "Planlama", NameEn = "Planning", Type = DepartmentType.Support },
+        new() { Code = "PURCH", Name = "Satın Alma", NameEn = "Purchasing", Type = DepartmentType.Support },
+        new() { Code = "SALES", Name = "Satış", NameEn = "Sales", Type = DepartmentType.Management },
+        new() { Code = "FIN", Name = "Finans", NameEn = "Finance", Type = DepartmentType.Management },
+        new() { Code = "HR", Name = "İnsan Kaynakları", NameEn = "Human resources", Type = DepartmentType.Management },
+        new() { Code = "MGMT", Name = "Genel Yönetim", NameEn = "General management", Type = DepartmentType.Management },
+    ];
+}
 
 public class AppUser
 {
@@ -616,9 +641,54 @@ public class Bill
     public string Note { get; set; } = "";
     /// <summary>Where the cost belongs in the ledger. Empty until finance chooses, except for a purchase order.</summary>
     public int? AccountId { get; set; }
+    /// <summary>Its cost is counted elsewhere: parts, a machine, or transport that is already in the price of the parts.</summary>
+    public bool NotExpense { get; set; }
     public DateOnly? CancelledOn { get; set; }
     public required string CreatedBy { get; set; }
     public uint Version { get; set; }
+    /// <summary>The departments that carry it.</summary>
+    public List<CostEntry> Costs { get; set; } = [];
+}
+
+public enum ExpenseKind { Wages, Rent, Energy, Maintenance, Depreciation, Transport, Insurance, Office, Services, Other }
+
+/// <summary>A cost that one department carries: its part of a bill, or an expense without a bill.</summary>
+public class CostEntry
+{
+    public int Id { get; set; }
+    public int DepartmentId { get; set; }
+    public Department? Department { get; set; }
+    public ExpenseKind Kind { get; set; }
+    /// <summary>The date of the bill, if there is one.</summary>
+    public DateOnly Date { get; set; }
+    /// <summary>Without VAT, in the currency of the bill. An expense without a bill is in TRY.</summary>
+    public decimal Amount { get; set; }
+    public int? BillId { get; set; }
+    public Bill? Bill { get; set; }
+    public string Note { get; set; } = "";
+    public required string CreatedBy { get; set; }
+}
+
+/// <summary>The part of a support department that a production department carries, from a date.</summary>
+public class CostShareRow
+{
+    public int Id { get; set; }
+    public int FromDepartmentId { get; set; }
+    public int ToDepartmentId { get; set; }
+    public decimal Pct { get; set; }
+    public DateOnly ValidFrom { get; set; }
+    public DateOnly? ValidTo { get; set; }
+}
+
+/// <summary>Overhead for one hour of work in a production department, approved by finance.</summary>
+public class OverheadRateRow
+{
+    public int Id { get; set; }
+    public int DepartmentId { get; set; }
+    public decimal PerHourTry { get; set; }
+    public DateOnly ValidFrom { get; set; }
+    public DateOnly? ValidTo { get; set; }
+    public required string ApprovedBy { get; set; }
 }
 
 /// <summary>Money that came in or went out. It only records what happened at the bank or the till.</summary>
@@ -711,10 +781,43 @@ public class Job
     public bool PartsTaken { get; set; }
     /// <summary>Cost of the components taken from stock, fixed on that day.</summary>
     public decimal MaterialCostTry { get; set; }
+    /// <summary>The day the planned cost was worked out. Empty for older jobs, and when a price was missing.</summary>
+    public DateOnly? PlannedCostOn { get; set; }
     public required string CreatedBy { get; set; }
     public uint Version { get; set; }
+    public List<JobPlanLine> Plan { get; set; } = [];
+    public List<JobPart> Parts { get; set; } = [];
     public List<TimeEntry> Times { get; set; } = [];
     public List<JobStep> Steps { get; set; } = [];
+}
+
+/// <summary>One line of what a job was expected to cost: a part, the hours at a work centre, or the subcontractors. Kept as it was, whatever prices do later.</summary>
+public class JobPlanLine
+{
+    public int Id { get; set; }
+    public int JobId { get; set; }
+    public int? ItemId { get; set; }
+    public int? WorkCenterId { get; set; }
+    /// <summary>Of the part, or the hours.</summary>
+    public decimal Quantity { get; set; }
+    public decimal MaterialTry { get; set; }
+    public decimal LabourTry { get; set; }
+    public decimal MachineTry { get; set; }
+    public decimal SubcontractTry { get; set; }
+    public decimal OverheadTry { get; set; }
+}
+
+/// <summary>Parts a job took from stock. Negative when some were brought back.</summary>
+public class JobPart
+{
+    public int Id { get; set; }
+    public int JobId { get; set; }
+    public int ItemId { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal CostTry { get; set; }
+    public DateOnly Date { get; set; }
+    public string Note { get; set; } = "";
+    public required string CreatedBy { get; set; }
 }
 
 /// <summary>A sub-job: one step of a job at one place. When it is finished, its good pieces go on to the next step.</summary>
@@ -741,7 +844,16 @@ public class JobStep
     public string DoneBy { get; set; } = "";
 }
 
-public class Employee { public int Id { get; set; } public required string Code { get; set; } public required string Name { get; set; } public int DepartmentId { get; set; } public bool Active { get; set; } = true; }
+public class Employee
+{
+    public int Id { get; set; }
+    public required string Code { get; set; }
+    public required string Name { get; set; }
+    public int DepartmentId { get; set; }
+    public bool Active { get; set; } = true;
+    /// <summary>The day the person was switched off. The pay counts as a cost until then.</summary>
+    public DateOnly? LeftOn { get; set; }
+}
 
 public class EmployeePay
 {

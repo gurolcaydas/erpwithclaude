@@ -21,7 +21,8 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 | Stock | Warehouses and shelves, transfers, stock counts, orders shipped in parts |
 | Quality | Checks, batch and serial numbers, customer returns, barcode labels and scanning |
 | Customers | Contacts, notes, follow-ups and tickets |
-| Money | Invoices, payments, what is owed, job costs, suggested entries on the Turkish chart of accounts |
+| Costs | Costs by department, hourly overhead rates, planned against actual job cost with the reasons, net profit by product, customer and order |
+| Money | Invoices, payments, what is owed, suggested entries on the Turkish chart of accounts |
 | Your own data | Departments, suppliers, parts, bills of materials, prices and stock from one Excel file, checked before it is saved |
 | Control | Nine roles with their own permissions, and a log of every sign-in and change |
 

@@ -10,6 +10,9 @@ namespace Erp.Api.Endpoints;
 public record NewJob(int ItemId, decimal Quantity, DateOnly Start, string MadeFor, Dictionary<int, int>? Lines = null, int? BomVersionId = null);
 public record JobChange(decimal Quantity, DateOnly Start, string MadeFor, Dictionary<int, int>? Lines, int? BomVersionId = null);
 public record NewTime(int EmployeeId, int WorkCenterId, DateOnly Date, decimal Hours, bool Overtime, int? ShiftId = null);
+/// <param name="Parts">The total each part was used for this job. Parts left out stay as they are.</param>
+public record PartsUsed(List<PartUsed> Parts, string Note);
+public record PartUsed(int ItemId, decimal Quantity);
 /// <param name="Lots">Batches or serial numbers scanned for the parts. The oldest are used where nothing was scanned.</param>
 public record JobCompletion(decimal Quantity, List<int>? Lots = null);
 
@@ -29,7 +32,9 @@ public static class JobEndpoints
             var data = await planning.Load();
             var number = $"WO-{await db.NextNumber("job_no")}";
             var job = await Draft(r.ItemId, r.BomVersionId, r.Start, number, db, boms, user);
-            Schedule(job, data, planning.Today, r.Quantity, r.Start, r.MadeFor, r.Lines, await boms.Of(job));
+            var version = await boms.Of(job);
+            Schedule(job, data, planning.Today, r.Quantity, r.Start, r.MadeFor, r.Lines, version);
+            JobCostService.SavePlan(job, version, data, planning.Today);
             db.Add(job);
             await db.SaveChangesAsync();
             return new { job.Id, job.Number };
@@ -37,12 +42,15 @@ public static class JobEndpoints
 
         app.MapPut("/jobs/{id:int}", async (int id, JobChange r, ErpDb db, PlanningService planning, BomService boms) =>
         {
-            var job = await db.Jobs.Include(j => j.Steps).SingleOrDefaultAsync(j => j.Id == id) ?? throw new NotFoundException();
+            var job = await db.Jobs.Include(j => j.Steps).Include(j => j.Plan).AsSplitQuery().SingleOrDefaultAsync(j => j.Id == id) ?? throw new NotFoundException();
             if (job.Status != JobStatus.Released) throw new RuleException("job_completed");
             if (job.PartsTaken) throw new RuleException("job_started");
+            var before = (job.Quantity, job.BomVersionId);
             var data = await planning.Load();
             job.BomVersionId = await boms.ForJob(job.ItemId, r.BomVersionId, r.Start);
             Schedule(job, data with { Jobs = data.Jobs.Where(j => j.Id != id).ToList() }, planning.Today, r.Quantity, r.Start, r.MadeFor, r.Lines, await boms.Of(job));
+            // Another day or line keeps the planned cost; another quantity or parts list needs a new one.
+            if (job.PlannedCostOn is null || before != (job.Quantity, job.BomVersionId)) JobCostService.SavePlan(job, await boms.Of(job), data, planning.Today);
             await db.SaveChangesAsync();
         }).Requires(Permission.CreateJobs);
 
@@ -80,42 +88,43 @@ public static class JobEndpoints
         app.MapPost("/jobs/{id:int}/complete", (int id, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, BomService boms, ClaimsPrincipal user) =>
             Finish(id, null, r, db, planning, stock, boms, user)).Requires(Permission.ReportJobs);
 
-        // Estimated against actual. Names and pay per person only for those who may see pay.
-        app.MapGet("/jobs/{id:int}/cost", async (int id, ErpDb db, PlanningService planning, BomService boms, ClaimsPrincipal user) =>
+        // What the parts list asked for and what was really used, for correcting it.
+        app.MapGet("/jobs/{id:int}/parts", async (int id, ErpDb db, BomService boms) =>
         {
-            var job = await db.Jobs.AsNoTracking().Include(j => j.Times).Include(j => j.Steps).AsSplitQuery().SingleOrDefaultAsync(j => j.Id == id) ?? throw new NotFoundException();
+            var job = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id) ?? throw new NotFoundException();
+            var whole = await db.Items.Where(i => i.WholeUnits).Select(i => i.Id).ToHashSetAsync();
+            var planned = ((await boms.Of(job))?.Lines ?? []).ToDictionary(l => l.ComponentId, l => JobCostService.Needed(l, job.Quantity, whole.Contains(l.ComponentId)));
+            var used = await db.StockMovements.Where(m => m.Reference == job.Number && m.Reason == "job_use").GroupBy(m => m.ItemId).Select(g => new { g.Key, Quantity = -g.Sum(m => m.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Quantity);
+            return planned.Keys.Union(used.Keys).Order().Select(i => new { ItemId = i, Planned = planned.GetValueOrDefault(i), Used = used.GetValueOrDefault(i) });
+        }).Requires(Permission.ReportJobs);
+        app.MapPut("/jobs/{id:int}/parts", async (int id, PartsUsed r, ErpDb db, PlanningService planning, StockService stock, JobCostService costs, ClaimsPrincipal user) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await db.LockStock();
+            var job = await db.Jobs.Include(j => j.Parts).SingleOrDefaultAsync(j => j.Id == id) ?? throw new NotFoundException();
+            if (job.Status == JobStatus.Cancelled || !job.PartsTaken) throw new RuleException("job_not_started");
+            await costs.Correct(job, r, planning, stock, user.DisplayName());
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }).Requires(Permission.ReportJobs);
+
+        // Planned against actual. Names and pay per person only for those who may see pay.
+        app.MapGet("/jobs/{id:int}/cost", async (int id, ErpDb db, PlanningService planning, BomService boms, JobCostService costs, ClaimsPrincipal user) =>
+        {
             var data = await planning.Load();
-            if (await boms.Of(job) is { } version) data = BomService.With(data, version);
-            var settings = await db.Settings.SingleAsync();
-            var shifts = await db.Shifts.ToDictionaryAsync(s => s.Id, s => s.ExtraPayPct);
-            var pay = await db.EmployeePay.Select(p => new EmployeeCost(p.EmployeeId, p.MonthlyCostTry, p.WorkedHoursPerMonth, p.ValidFrom, p.ValidTo)).ToListAsync();
-            decimal subcontract = 0, going = job.Quantity;
-            var sent = (await db.Subcontracts.AsNoTracking().Where(s => s.JobStep!.JobId == id && s.CancelledOn == null).ToListAsync()).ToLookup(s => s.JobStepId);
-            foreach (var s in job.Steps.OrderBy(s => s.Sequence))
+            var result = (await costs.Results(db.Jobs.Where(j => j.Id == id), data)).SingleOrDefault() ?? throw new NotFoundException();
+            if (result.Cost is not { } actual) throw new RuleException("price_missing", result.Problem);
+            var job = result.Job;
+            // A job without a saved plan is compared with what it would cost today, which does not tell why.
+            var plan = job.PlannedCostOn is null ? JobCostService.Plan(job, await boms.Of(job), data, planning.Today, out var problem) ?? throw new RuleException("price_missing", problem) : job.Plan;
+            var planned = JobCostService.Side(plan);
+            return new
             {
-                // What the subcontractor really charges. The price on the stock card stands in for pieces nobody recorded.
-                subcontract += sent[s.Id].Sum(x => (x.GoodQuantity + x.ScrapQuantity) * x.UnitPrice * x.RateToTry);
-                if (s.DoneOn is null) break;
-                subcontract += s.SubcontractPriceTry * Math.Max(0, going - sent[s.Id].Sum(x => x.GoodQuantity + x.ScrapQuantity));
-                going = s.GoodQuantity!.Value;
-            }
-            try
-            {
-                var tree = new Costing(data, planning.Today).Explode(job.ItemId, job.Quantity);
-                var parts = tree.Components.Sum(c => c.Cost!.Total);
-                var own = tree.Cost!;
-                var children = tree.Components.Aggregate(CostBreakdown.Zero, (sum, c) => sum + c.Cost!);
-                var actual = JobCosting.Actual(job.Times.Select(t => new WorkedTime(t.EmployeeId, t.WorkCenterId, t.Date, t.Hours, t.Overtime, t.ShiftId is { } s ? shifts[s] : 0)), pay, data.WorkCenterRates,
-                    job.MaterialCostTry, subcontract, settings.OverheadPct, settings.OvertimePct);
-                var hours = job.Steps.Where(s => s.WorkCenterId != null).Sum(s => s.SetupHours + s.RunHoursPerUnit * job.Quantity);
-                return Results.Ok(new
-                {
-                    Estimated = new ActualJobCost(parts, own.Labour - children.Labour, own.Machine - children.Machine, own.Subcontract - children.Subcontract, own.Overhead - children.Overhead, hours, []),
-                    Actual = user.Can(Permission.ViewPay) ? actual : actual with { Employees = [] },
-                    job.CompletedQuantity,
-                });
-            }
-            catch (MissingCostDataException e) { throw new RuleException("price_missing", e.Message); }
+                Estimated = new ActualJobCost(planned.Parts.Sum(p => p.CostTry), planned.Work.Sum(w => w.LabourTry), planned.Machine, planned.Subcontract, planned.Overhead, planned.Work.Sum(w => w.Hours), []),
+                Actual = user.Can(Permission.ViewPay) ? actual : actual with { Employees = [] },
+                job.PlannedCostOn, job.Quantity, job.CompletedQuantity, result.Good, result.NoTime,
+                Reasons = job.Status == JobStatus.Completed && job.PlannedCostOn is not null ? JobReasons.Explain(planned, result.Side!, job.Quantity, result.Good) : null,
+            };
         }).Requires(Permission.ViewCosts);
 
         app.MapGet("/jobs/{id:int}/document.{format}", async (int id, string format, string? lang, DocumentBuilder documents) => SupplyEndpoints.File(await documents.JobCard(id, lang), format));
@@ -211,11 +220,9 @@ public static class JobEndpoints
         await stock.CheckChosen(lots, parts.Select(p => p.ComponentId));
         foreach (var line in parts)
         {
-            var used = Math.Round(job.Quantity * line.Quantity * (1 + line.ScrapPct / 100), 4);
-            if (items[line.ComponentId].WholeUnits) used = Math.Ceiling(used);
+            var used = JobCostService.Needed(line, job.Quantity, items[line.ComponentId].WholeUnits);
             if (!await stock.Take(line.ComponentId, used, "job_use", job.Number, user.DisplayName(), lots)) throw new RuleException("parts_short", items[line.ComponentId].Code);
-            try { job.MaterialCostTry += costing.Cost(line.ComponentId, used).Total; }
-            catch (MissingCostDataException e) { throw new RuleException("price_missing", e.Message); }
+            JobCostService.Book(job, line.ComponentId, used, costing, planning.Today, "", user.DisplayName());
         }
         job.PartsTaken = true;
     }

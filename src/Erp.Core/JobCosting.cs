@@ -20,9 +20,9 @@ public static class JobCosting
 {
     public static ActualJobCost Actual(
         IEnumerable<WorkedTime> times, IReadOnlyList<EmployeeCost> wages, IReadOnlyList<WorkCenterRate> rates,
-        decimal materialTry, decimal subcontractTry, decimal overheadPct, decimal overtimePct)
+        decimal materialTry, decimal subcontractTry, decimal overheadPct, decimal overtimePct, IReadOnlyList<OverheadRate>? overheadRates = null)
     {
-        decimal machine = 0;
+        decimal machine = 0, overhead = 0;
         var lines = new List<JobCostLine>();
         foreach (var t in times)
         {
@@ -32,9 +32,10 @@ public static class JobCosting
                 ?? throw new MissingCostDataException($"No machine rate for work centre {t.WorkCenterId} on {t.Date:yyyy-MM-dd}");
             lines.Add(new JobCostLine(t.EmployeeId, t.Hours, t.Hours * wage.HourlyTry * (1 + ((t.Overtime ? overtimePct : 0) + t.ShiftExtraPct) / 100)));
             machine += t.Hours * rate.MachinePerHourTry;
+            overhead += OverheadRate.Charge(overheadRates ?? [], overheadPct, t.WorkCenterId, t.Date, t.Hours, lines[^1].CostTry + t.Hours * rate.MachinePerHourTry);
         }
         var labour = lines.Sum(l => l.CostTry);
-        return new ActualJobCost(materialTry, labour, machine, subcontractTry, (labour + machine) * overheadPct / 100, lines.Sum(l => l.Hours),
+        return new ActualJobCost(materialTry, labour, machine, subcontractTry, overhead, lines.Sum(l => l.Hours),
             lines.GroupBy(l => l.EmployeeId).Select(g => new JobCostLine(g.Key, g.Sum(l => l.Hours), g.Sum(l => l.CostTry))).ToList());
     }
 }

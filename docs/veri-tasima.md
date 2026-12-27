@@ -63,7 +63,7 @@ Hücre biçimleri bozulmasın diye sütunlarınızı **Özel Yapıştır > Değe
 
 | Sayfa | Bilmeniz gereken | Diğer adları |
 |---|---|---|
-| Bölümler | Ürettiğiniz her parçanın bir bölümü olmalı. | Kısım, atölye |
+| Bölümler | Ürettiğiniz her parçanın bir üretim bölümü olmalı. Tür üretim, destek veya yönetimdir. | Kısım, atölye |
 | Tedarikçiler | Taşıma ve yol süresi gerekir. Deniz ve hava için tedarikçiyi iki satır yazın. | Satıcı, cari |
 | Parçalar | Tür **Üretilen** veya **Satın alınan** olur. | Malzeme, stok kartı |
 | Ürün ağacı | Bir ürünün her parçası için bir satır. Bisikletteki tekerlek bir satırdır, tekerleğin parçaları tekerleğin satırlarıdır. | Reçete, BOM |
@@ -98,6 +98,7 @@ Nasıl çalışır:
 4. **Siparişler:** açık müşteri siparişleri.
 5. **Alacak ve borçlar:** müşteri ve tedarikçilerin açık bakiyeleri.
 6. **Kullanıcılar:** ERP'yi kullanacak herkese doğru rolle bir hesap.
+7. **Maliyetler:** faturaları ve diğer giderleri bölümlere işleyin, destek giderlerini paylaştırın ve saat başı genel gider payını onaylayın.
 
 ## 7. Sonucu kontrol edin
 

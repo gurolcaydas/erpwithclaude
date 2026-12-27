@@ -42,6 +42,20 @@ e-Fatura, e-Arşiv and e-İrsaliye files. Nothing is sent to the tax office yet.
 
 ![Invoices and despatch notes](images/documents.png)
 
+### Costs
+
+What is left of the sales after every cost, by product, customer and order.
+
+![Net profit](images/costs-profit.png)
+
+The overhead rate of each department, and what was spent and charged to jobs.
+
+![Overhead](images/costs-overhead.png)
+
+Why a job cost more or less than planned.
+
+![Reasons for a cost difference](images/job-cost.png)
+
 ## Customers
 
 ### Customer relations

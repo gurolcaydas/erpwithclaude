@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Erp.Api;
 
-public enum ExcelKind { Text, Number, Date, YesNo, Type, Unit, Mode, Terms, Tracking }
+public enum ExcelKind { Text, Number, Date, YesNo, Type, Department, Unit, Mode, Terms, Tracking }
 
 /// <param name="Required">Needed for a new record. In a row for an existing record, only the key columns are.</param>
 public record ExcelColumn(string Key, string Tr, string En, ExcelKind Kind = ExcelKind.Text, bool Required = false, bool IsKey = false, string HintTr = "", string HintEn = "")
@@ -28,7 +28,8 @@ public static class ExcelSheets
             Key("code", "Bölüm kodu", "Department code"),
             new("name", "Bölüm adı", "Department name", Required: true),
             new("nameEn", "İngilizce adı", "English name"),
-        ], "Ürettiğiniz parçaların yapıldığı yerler.", "The places where you make your products."),
+            new("type", "Bölüm türü", "Department type", ExcelKind.Department, HintTr: "Üretim, Destek veya Yönetim. Boşsa Üretim.", HintEn: "Production, Support or Management. Production if empty."),
+        ], "Ürünlerin yapıldığı yerler ile destek ve yönetim bölümleri.", "The places where you make your products, and the support and management departments."),
         new("suppliers", "Tedarikçiler", "Suppliers",
         [
             Key("code", "Tedarikçi kodu", "Supplier code"),
@@ -116,6 +117,9 @@ public static class ExcelSheets
         (ExcelKind.YesNo, "no", "Hayır", "No", ["h", "n", "0", "false", "yok"]),
         (ExcelKind.Type, "Make", "Üretilen", "Made here", ["make", "made", "üretim", "mamul", "yarı mamul"]),
         (ExcelKind.Type, "Buy", "Satın alınan", "Bought", ["buy", "satın alma", "satınalma", "ham madde", "hammadde"]),
+        (ExcelKind.Department, "Production", "Üretim", "Production", []),
+        (ExcelKind.Department, "Support", "Destek", "Support", []),
+        (ExcelKind.Department, "Management", "Yönetim", "Management", ["idare", "idari"]),
         (ExcelKind.Mode, "Road", "Kara", "Road", ["karayolu", "truck"]),
         (ExcelKind.Mode, "Sea", "Deniz", "Sea", ["denizyolu"]),
         (ExcelKind.Mode, "Air", "Hava", "Air", ["havayolu", "uçak"]),

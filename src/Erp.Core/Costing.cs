@@ -132,20 +132,24 @@ public sealed class Costing(PlanningData data, DateOnly date, decimal exchangeRa
 
     private CostBreakdown ConversionCost(Item item, decimal quantity)
     {
-        decimal labour = 0, machine = 0, subcontract = 0;
+        var cost = CostBreakdown.Zero;
         foreach (var step in _routing[item.Id])
         {
             if (step.WorkCenterId is not { } wc)
             {
-                subcontract += step.SubcontractPriceTry * quantity;
+                cost += CostBreakdown.Zero with { Subcontract = step.SubcontractPriceTry * quantity };
                 continue;
             }
-            var rate = data.WorkCenterRates.Where(r => r.WorkCenterId == wc && Validity.Covers(r.ValidFrom, r.ValidTo, date))
-                .MaxBy(r => r.ValidFrom) ?? throw new MissingCostDataException($"No hourly rate for step '{step.Name}' of {item.Code} valid on {date:yyyy-MM-dd}");
-            var hours = step.SetupHours + step.RunHoursPerUnit * quantity;
-            labour += hours * rate.LabourPerHourTry;
-            machine += hours * rate.MachinePerHourTry;
+            cost += Work(wc, step.SetupHours + step.RunHoursPerUnit * quantity) ?? throw new MissingCostDataException($"No hourly rate for step '{step.Name}' of {item.Code} valid on {date:yyyy-MM-dd}");
         }
-        return new CostBreakdown(0, 0, 0, 0, labour, machine, subcontract, (labour + machine) * data.OverheadPct / 100);
+        return cost;
+    }
+
+    /// <summary>Labour, machine and overhead of some hours at a work centre. Null when it has no hourly rate on that day.</summary>
+    public CostBreakdown? Work(int workCenter, decimal hours)
+    {
+        if (data.WorkCenterRates.Where(r => r.WorkCenterId == workCenter && Validity.Covers(r.ValidFrom, r.ValidTo, date)).MaxBy(r => r.ValidFrom) is not { } rate) return null;
+        var (labour, machine) = (hours * rate.LabourPerHourTry, hours * rate.MachinePerHourTry);
+        return CostBreakdown.Zero with { Labour = labour, Machine = machine, Overhead = OverheadRate.Charge(data.OverheadRates, data.OverheadPct, workCenter, date, hours, labour + machine) };
     }
 }

@@ -15,7 +15,7 @@ interface Dashboard {
 
 /** Where each kind of work is done. */
 const places = {
-  orders_late: 'orders', shipments_late: 'supply', jobs_late: 'jobs', customers_overdue: 'money', suppliers_overdue: 'money', tickets_late: 'crm/tickets', tasks_due: 'crm/tasks',
+  orders_late: 'orders', shipments_late: 'supply', jobs_late: 'jobs', customers_overdue: 'money', suppliers_overdue: 'money', bills_to_book: 'costs/expenses', tickets_late: 'crm/tickets', tasks_due: 'crm/tasks',
   order_now: 'supply', lines_full: 'calendar', quality_waiting: 'quality', maintenance_due: 'maintenance', quotes_expiring: 'quotes', to_invoice: 'documents',
 }
 

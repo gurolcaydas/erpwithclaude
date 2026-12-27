@@ -87,7 +87,9 @@ public static class MoneyEndpoints
         g.MapPut("/bills/{id:int}", async (int id, BillInput r, ErpDb db) =>
         {
             await using var tx = await Begin(db);
-            await Fill(await Unpaid(id, db), r, db);
+            var bill = await Unpaid(id, db);
+            await db.Entry(bill).Collection(b => b.Costs).LoadAsync();
+            await Fill(bill, r, db);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         });
@@ -211,6 +213,13 @@ public static class MoneyEndpoints
         if (r.SupplierId is not null && await db.Bills.AnyAsync(x => x.Id != b.Id && x.SupplierId == r.SupplierId && x.Number == number && x.CancelledOn == null)) throw new RuleException("bill_exists");
         (b.Number, b.CustomerId, b.SupplierId, b.PurchaseOrderId, b.Date, b.DueDate) = (number, r.CustomerId, r.SupplierId, r.PurchaseOrderId, r.Date, r.DueDate);
         (b.Currency, b.Net, b.Vat, b.Total, b.Note) = (r.Currency, r.Net, r.Vat, r.Net + r.Vat, r.Note.Trim());
+        // The departments keep their shares of a corrected bill. A bill for an order or a subcontractor is a cost of the products already.
+        if (!CostEndpoints.Bookable(b) || b.Net == 0) db.RemoveRange(b.Costs);
+        else if (b.Costs.Count > 0)
+        {
+            var amounts = Core.Overheads.Split(b.Net, b.Costs.Select(c => c.Amount).ToList());
+            foreach (var (cost, amount) in b.Costs.Zip(amounts)) (cost.Amount, cost.Date) = (amount, b.Date);
+        }
     }
 
     private static void Use(Payment p, List<UseInput> uses, MoneyBook book, decimal free)

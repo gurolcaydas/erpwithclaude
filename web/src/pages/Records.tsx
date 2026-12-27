@@ -4,7 +4,7 @@ import { useApp, type Text } from '../app'
 import { allTerms, type Customer, type Department, type Employee, type Line, type Route, type Shift, type Supplier, type WorkCenter } from '../types'
 import { SalesPrices } from '../prices'
 import { Import } from './Import'
-import { Loading, RecordForm, Table, useAction, type FieldSpec } from '../ui'
+import { Confirm, Loading, RecordForm, Table, useAction, type FieldSpec } from '../ui'
 
 const tabs: { key: string; label: Text; needs: string[]; page: () => React.ReactNode }[] = [
   { key: 'customers', label: 'records.customers', needs: ['ManageCustomers'], page: Customers },
@@ -108,16 +108,19 @@ function Factory() {
   const dep = useEditor<{ id?: number } & Omit<Department, 'id'>>(reloadMeta)
   const center = useEditor<{ id?: number } & Pick<WorkCenter, 'code' | 'name' | 'nameEn' | 'departmentId'>>(reloadMeta)
   const line = useEditor<Partial<Line> & { workCenterId: number }>(reloadMeta)
+  const [removing, setRemoving] = useState<Department>()
+  const making = meta.departments.filter(d => d.type === 'Production')
+  const types = (['Production', 'Support', 'Management'] as const).map((x): [string, string] => [x, t(`department.type.${x}`)])
   const names = [{ key: 'code' as const, label: t('code') }, { key: 'name' as const, label: t('name') }, { key: 'nameEn' as const, label: t('nameEn'), optional: true }]
   return (
     <>
       <div className="title"><h2>{t('records.factory')}</h2><span className="buttons">
-        <button onClick={() => dep.edit({ code: '', name: '', nameEn: '' })}>{t('factory.newDepartment')}</button>
+        <button onClick={() => dep.edit({ code: '', name: '', nameEn: '', type: 'Production' })}>{t('factory.newDepartment')}</button>
         <button className="primary" onClick={() => center.edit({ code: '', name: '', nameEn: '', departmentId: 0 })}>{t('factory.newPlace')}</button></span></div>
       <p className="muted">{t('factory.hint')}</p>
-      {meta.departments.map(d => (
+      {making.map(d => (
         <section key={d.id} className="panel">
-          <div className="title"><h3>{named(d)}<small>{d.code}</small></h3><button onClick={() => dep.edit(d)}>{t('edit')}</button></div>
+          <div className="title"><h3>{named(d)}<small>{d.code}</small></h3><span className="buttons"><button onClick={() => dep.edit(d)}>{t('edit')}</button>{!meta.workCenters.some(w => w.departmentId === d.id) && <button onClick={() => setRemoving(d)}>{t('delete')}</button>}</span></div>
           <Table head={[t('jobs.workCenter'), t('factory.line'), t('records.shifts'), '#' + t('factory.hours'), '']}>
             {meta.workCenters.filter(w => w.departmentId === d.id).flatMap(w => [
               <tr key={w.id}><td><b>{named(w)}</b><small>{w.code}</small></td><td colSpan={3} className="muted">{w.lines.length === 0 ? t('factory.noLine') : ''}</td>
@@ -128,9 +131,16 @@ function Factory() {
           </Table>
         </section>
       ))}
-      {dep.open && <RecordForm title={dep.open.id ? named(dep.open) : t('factory.newDepartment')} start={dep.open} fields={names} onClose={dep.close} onDone={dep.done} save={v => dep.open!.id ? call('PUT', `/departments/${dep.open!.id}`, v) : call('POST', '/departments', v)} />}
+      <h2>{t('factory.offices')}</h2>
+      <p className="muted">{t('factory.officesHint')}</p>
+      <Table head={[t('department'), t('department.type'), '#' + t('records.employees'), '']}>
+        {meta.departments.filter(d => d.type !== 'Production').sort((a, b) => b.type.localeCompare(a.type)).map(d => <tr key={d.id}><td><b>{named(d)}</b><small>{d.code}</small></td><td>{t(`department.type.${d.type}`)}</td><td className="n">{meta.employees.filter(e => e.active && e.departmentId === d.id).length}</td>
+          <td className="n buttons"><button onClick={() => dep.edit(d)}>{t('edit')}</button><button onClick={() => setRemoving(d)}>{t('delete')}</button></td></tr>)}
+      </Table>
+      {removing && <Confirm title={`${t('delete')}: ${named(removing)}`} text={t('factory.deleteHint')} submit={t('delete')} run={() => call('DELETE', `/departments/${removing.id}`)} onClose={() => setRemoving(undefined)} onDone={() => { setRemoving(undefined); reloadMeta() }} />}
+      {dep.open && <RecordForm title={dep.open.id ? named(dep.open) : t('factory.newDepartment')} start={dep.open} fields={[...names, { key: 'type', label: t('department.type'), hint: t('department.typeHint'), options: types }]} onClose={dep.close} onDone={dep.done} save={v => dep.open!.id ? call('PUT', `/departments/${dep.open!.id}`, v) : call('POST', '/departments', v)} />}
       {center.open && <RecordForm title={center.open.id ? named(center.open) : t('factory.newPlace')} start={center.open} onClose={center.close} onDone={center.done} save={v => center.open!.id ? call('PUT', `/work-centers/${center.open!.id}`, v) : call('POST', '/work-centers', v)}
-        fields={[...names, { key: 'departmentId', label: t('department'), options: meta.departments.map(d => [d.id, named(d)]) }]} />}
+        fields={[...names, { key: 'departmentId', label: t('department'), options: making.map(d => [d.id, named(d)]) }]} />}
       {line.open && <LineForm line={line.open} onClose={line.close} onDone={line.done} />}
     </>
   )
@@ -259,7 +269,7 @@ function Company() {
   if (!data) return <Loading error={error} />
   const fields: FieldSpec<CompanyDetails>[] = [
     { key: 'companyName', label: t('name') }, { key: 'taxNumber', label: t('customer.taxNumber') }, { key: 'taxOffice', label: t('customer.taxOffice') }, { key: 'street', label: t('customer.street') }, { key: 'district', label: t('customer.district') },
-    { key: 'city', label: t('city') }, { key: 'postalCode', label: t('customer.postalCode') }, { key: 'email', label: t('email'), type: 'email', optional: true }, { key: 'overheadPct', label: t('company.overhead'), type: 'number' }, { key: 'overtimePct', label: t('company.overtime'), type: 'number' },
+    { key: 'city', label: t('city') }, { key: 'postalCode', label: t('customer.postalCode') }, { key: 'email', label: t('email'), type: 'email', optional: true }, { key: 'overheadPct', label: t('company.overhead'), type: 'number', hint: t('company.overheadHint') }, { key: 'overtimePct', label: t('company.overtime'), type: 'number' },
     { key: 'invoiceProfile', label: t('company.profile'), options: [['TICARIFATURA', t('company.commercial')], ['TEMELFATURA', t('company.basic')]] },
     { key: 'invoiceSeries', label: t('company.invoiceSeries') }, { key: 'archiveSeries', label: t('company.archiveSeries') }, { key: 'despatchSeries', label: t('company.despatchSeries') },
     { key: 'approvalFromTry', label: t('company.approvalFrom'), type: 'number', hint: t('company.approvalHint') }, { key: 'forecastLeadDays', label: t('company.forecastDays'), type: 'number', step: 1, hint: t('company.forecastHint') },

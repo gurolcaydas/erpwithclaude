@@ -25,6 +25,9 @@ public sealed record PlanningData(
 
     /// <summary>Parts that take at least this many calendar days are bought for the forecast. The others wait for a real order.</summary>
     public int ForecastLeadDays { get; init; } = 30;
+
+    /// <summary>Overhead by the hour. A work centre without a rate is charged <see cref="OverheadPct"/> of its labour and machine cost.</summary>
+    public IReadOnlyList<OverheadRate> OverheadRates { get; init; } = [];
 }
 
 /// <param name="PurchaseToStock">Stock units in one purchase unit, e.g. 1.25 metres of tube per kg.</param>
@@ -84,6 +87,15 @@ public sealed record WorkCenter(int Id, string Code, string Name, IReadOnlyList<
 public sealed record Line(int Id, string Code, decimal HoursPerDay, IReadOnlyDictionary<DateOnly, decimal> Exceptions);
 
 public sealed record WorkCenterRate(int WorkCenterId, decimal LabourPerHourTry, decimal MachinePerHourTry, DateOnly ValidFrom, DateOnly? ValidTo);
+
+/// <summary>Rent, energy, office wages and the like for one hour of work, approved by finance for the department the work centre belongs to.</summary>
+public sealed record OverheadRate(int WorkCenterId, decimal PerHourTry, DateOnly ValidFrom, DateOnly? ValidTo)
+{
+    /// <param name="conversionTry">Labour and machine cost of the same hours.</param>
+    /// <param name="pct">Used where no hourly rate was approved.</param>
+    public static decimal Charge(IReadOnlyList<OverheadRate> rates, decimal pct, int workCenter, DateOnly date, decimal hours, decimal conversionTry) =>
+        rates.Where(r => r.WorkCenterId == workCenter && Validity.Covers(r.ValidFrom, r.ValidTo, date)).MaxBy(r => r.ValidFrom) is { } rate ? hours * rate.PerHourTry : conversionTry * pct / 100;
+}
 
 public sealed record ExchangeRate(string Currency, decimal RateToTry, DateOnly ValidFrom, DateOnly? ValidTo);
 

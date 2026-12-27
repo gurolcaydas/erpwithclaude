@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
 import { LotPicker } from '../scan'
-import type { BomNode, BomVersion, Card, Job, Lot, JobCostSide, PlannedJob, PlanResponse } from '../types'
+import type { BomNode, BomVersion, Card, Job, Lot, JobCostSide, JobReasons, PlannedJob, PlanResponse } from '../types'
 import { Confirm, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Table } from '../ui'
 import { useProducts } from './Orders'
 import { pegText } from './Supply'
@@ -26,12 +26,13 @@ export function JobsPage() {
   const [finishing, setFinishing] = useState<Job>()
   const [costing, setCosting] = useState<Job>()
   const [stopping, setStopping] = useState<Job>()
+  const [using, setUsing] = useState<Job>()
   if (!plan.data || !jobs.data) return <Loading error={plan.error ?? jobs.error} />
   const departmentOfCenter = (id: number | null) => meta.workCenters.find(w => w.id === id)?.departmentId
   // A department sees every job that passes through it, not only those it starts.
   const passes = (itemId: number, centers: (number | null | undefined)[]) => !department || items.get(itemId)?.departmentId === department || centers.some(c => c && departmentOfCenter(c) === department)
   const planned = new Map(plan.data.plan.jobs.filter(j => j.openJobId).map(j => [j.openJobId, j]))
-  const close = () => { setDraft(undefined); setTiming(undefined); setFinishing(undefined); setStopping(undefined) }
+  const close = () => { setDraft(undefined); setTiming(undefined); setFinishing(undefined); setStopping(undefined); setUsing(undefined) }
   const refresh = () => { close(); plan.reload(); jobs.reload(); reloadItems() }
   const proposed = plan.data.plan.jobs.filter(j => !j.openJobId && passes(j.itemId, j.stages.map(s => names.lines.get(s.lineId ?? 0)?.workCenterId)))
   const own = jobs.data.filter(j => passes(j.itemId, j.steps.map(s => s.workCenterId)))
@@ -44,7 +45,7 @@ export function JobsPage() {
     <>
       <div className="title"><h1>{t('jobs.title')}</h1>{can('CreateJobs') && <button className="primary" onClick={() => setDraft({ itemId: 0, quantity: 1, start: meta.today, madeFor: '', lines: {} })}>{t('jobs.new')}</button>}</div>
       <div className="tabs" role="group" aria-label={t('department')}>
-        {[{ id: 0, label: t('all') }, ...meta.departments.map(d => ({ id: d.id, label: named(d) }))].map(d => <button key={d.id} aria-pressed={department === d.id} onClick={() => setDepartment(d.id)}>{d.label}</button>)}
+        {[{ id: 0, label: t('all') }, ...meta.departments.filter(d => d.type === 'Production').map(d => ({ id: d.id, label: named(d) }))].map(d => <button key={d.id} aria-pressed={department === d.id} onClick={() => setDepartment(d.id)}>{d.label}</button>)}
       </div>
       <h2>{t('jobs.open')}</h2>
       <Table head={[t('order'), t('product'), '#' + t('quantity'), t('jobs.subJobs'), t('start'), t('finish'), '#' + t('jobs.worked'), '']}>
@@ -57,7 +58,7 @@ export function JobsPage() {
               <td>{date(p?.start ?? j.plannedStart)}{p?.waitingFor && <small className="late">{t('jobs.waiting', { n: p.waitingFor })}</small>}</td><td>{date(p?.finish ?? j.plannedFinish)}</td>
               <td className="n">{num(j.hours)} {t('hours')}</td>
               <td className="n"><div className="buttons wrap">{files(j)}
-                {can('ReportJobs') && <><button onClick={() => setTiming(j)}>{t('jobs.time')}</button>{next && !next.workCenterId && can('ManageSubcontracting') && <a href="#/subcontract">{t('nav.subcontract')}</a>}<button className="primary" onClick={() => setFinishing(j)}>{t(j.steps.length > 1 ? 'jobs.finishStep' : 'jobs.finish')}</button></>}
+                {can('ReportJobs') && <><button onClick={() => setTiming(j)}>{t('jobs.time')}</button>{j.partsTaken && <button onClick={() => setUsing(j)}>{t('jobs.parts')}</button>}{next && !next.workCenterId && can('ManageSubcontracting') && <a href="#/subcontract">{t('nav.subcontract')}</a>}<button className="primary" onClick={() => setFinishing(j)}>{t(j.steps.length > 1 ? 'jobs.finishStep' : 'jobs.finish')}</button></>}
                 {can('ViewCosts') && <button onClick={() => setCosting(j)}>{t('jobs.cost')}</button>}
                 {can('CreateJobs') && !j.partsTaken && <><button onClick={() => setDraft({ ...j, start: j.plannedStart, lines: linesOf(j.steps) })}>{t('edit')}</button><button onClick={() => setStopping(j)}>{t('jobs.stop')}</button></>}</div></td></tr>
           )
@@ -75,11 +76,12 @@ export function JobsPage() {
         <Table head={[t('order'), t('product'), '#' + t('jobs.finished'), t('status'), '#' + t('jobs.worked'), '']}>
           {closed.map(j => <tr key={j.id}><td><b>{j.number}</b><small>{j.madeFor || t('stock')}</small></td><td><ItemName id={j.itemId} /></td><td className="n">{num(j.completedQuantity)} / {num(j.quantity)}</td>
             <td>{j.status === 'Cancelled' ? <span className="tag bad">{t('jobs.stopped')}</span> : <span className="tag good">{t('jobs.done')}</span>}{j.completedOn && <small>{date(j.completedOn)}</small>}</td><td className="n">{num(j.hours)} {t('hours')}</td>
-            <td className="n buttons">{j.status === 'Completed' && <>{files(j)}{can('ReportJobs') && <button onClick={() => setTiming(j)}>{t('jobs.time')}</button>}{can('ViewCosts') && <button onClick={() => setCosting(j)}>{t('jobs.cost')}</button>}</>}</td></tr>)}
+            <td className="n buttons">{j.status === 'Completed' && <>{files(j)}{can('ReportJobs') && <><button onClick={() => setTiming(j)}>{t('jobs.time')}</button><button onClick={() => setUsing(j)}>{t('jobs.parts')}</button></>}{can('ViewCosts') && <button onClick={() => setCosting(j)}>{t('jobs.cost')}</button>}</>}</td></tr>)}
         </Table></>}
       {draft && <JobForm draft={draft} onClose={close} onDone={refresh} />}
       {timing && <EnterTime job={timing} onClose={close} onDone={refresh} />}
       {finishing && <Finish job={finishing} onClose={close} onDone={refresh} />}
+      {using && <PartsUsed job={using} onClose={close} onDone={refresh} />}
       {stopping && <Confirm title={`${t('jobs.stop')}: ${stopping.number}`} text={t('jobs.stopHint')} submit={t('jobs.stop')} run={() => call('POST', `/jobs/${stopping.id}/cancel`)} onClose={close} onDone={refresh} />}
       {costing && <Dialog title={`${t('jobs.cost')}: ${costing.number}`} onClose={() => setCosting(undefined)}><JobCost job={costing} /></Dialog>}
     </>
@@ -161,20 +163,50 @@ export function Finish({ job, onClose, onDone }: { job: Job; onClose: () => void
   )
 }
 
+/** What the job really took from stock. Only the difference is moved. */
+function PartsUsed({ job, onClose, onDone }: { job: Job; onClose: () => void; onDone: () => void }) {
+  const { t, num, items, unit } = useApp()
+  const products = useProducts()
+  const { data, error } = useData<{ itemId: number; planned: number; used: number }[]>(`/jobs/${job.id}/parts`)
+  const [changed, setChanged] = useState<Record<number, number>>({})
+  const [note, setNote] = useState('')
+  const rows = [...(data ?? []), ...Object.keys(changed).map(Number).filter(id => !data?.some(p => p.itemId === id)).map(itemId => ({ itemId, planned: 0, used: 0 }))]
+  return (
+    <Dialog title={`${t('jobs.parts')}: ${job.number}`} onClose={onClose} wide>
+      {!data ? <Loading error={error} /> : <Form submit={t('save')} onSubmit={async () => { await call('PUT', `/jobs/${job.id}/parts`, { parts: Object.entries(changed).map(([id, quantity]) => ({ itemId: Number(id), quantity })), note }); onDone() }}>
+        <p className="full muted">{t('jobs.partsHint')}</p>
+        <div className="full"><Table head={[t('jobs.part'), '#' + t('jobs.planned'), '#' + t('jobs.used')]}>
+          {rows.map(p => <tr key={p.itemId} className="entry"><td><ItemName id={p.itemId} /></td><td className="n">{num(p.planned)} {unit(items.get(p.itemId)?.stockUnit ?? '')}</td>
+            <td className="n"><NumberInput label={`${t('jobs.used')} ${items.get(p.itemId)?.code}`} step={items.get(p.itemId)?.wholeUnits ? 1 : 'any'} value={changed[p.itemId] ?? p.used} onChange={n => setChanged({ ...changed, [p.itemId]: n })} /></td></tr>)}</Table></div>
+        <Field label={t('jobs.otherPart')}><select value="" onChange={e => setChanged({ ...changed, [Number(e.target.value)]: 0 })}><option value="" />{products(0).filter(([id]) => id !== job.itemId && !rows.some(p => p.itemId === id)).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
+        <Field label={t('jobs.partsReason')}><input required value={note} onChange={e => setNote(e.target.value)} /></Field>
+      </Form>}
+    </Dialog>
+  )
+}
+
+const reasons = ['materialPrice', 'materialUse', 'labourHours', 'pay', 'machine', 'subcontract', 'overhead', 'scrap'] as const
+
 function JobCost({ job }: { job: Job }) {
-  const { t, money, num, meta } = useApp()
-  const { data, error } = useData<{ estimated: JobCostSide; actual: JobCostSide; completedQuantity: number }>(`/jobs/${job.id}/cost`)
+  const { t, money, num, meta, date } = useApp()
+  const { data, error } = useData<{ estimated: JobCostSide; actual: JobCostSide; plannedCostOn: string | null; good: number; noTime: boolean; reasons: JobReasons | null }>(`/jobs/${job.id}/cost`)
   if (!data) return <Loading error={error} />
-  const { estimated: e, actual: a } = data
+  const { estimated: e, actual: a, reasons: why } = data
+  const signed = (n: number) => (Math.round(n) > 0 ? '+' : '') + money(Math.round(n) || 0)
   return (
     <>
-      <Table head={['', '#' + t('jobs.estimated'), '#' + t('jobs.actual')]}>
+      <Table head={['', '#' + t('jobs.planned'), '#' + t('jobs.actual')]}>
         {[...(['material', 'labour', 'machine', 'subcontract', 'overhead'] as const).filter(p => e[p] || a[p]).map(p => <tr key={p}><td>{t(`cost.${p}`)}</td><td className="n">{money(e[p])}</td><td className="n">{money(a[p])}</td></tr>),
           <tr key="total" className="sum"><td>{t('total')} (TRY)</td><td className="n">{money(e.total)}</td><td className="n">{money(a.total)}</td></tr>,
-          <tr key="piece"><td>{t('jobs.perPiece')}</td><td className="n">{num(e.total / job.quantity)}</td><td className="n">{data.completedQuantity > 0 ? num(a.total / data.completedQuantity) : '–'}</td></tr>,
+          <tr key="piece"><td>{t('jobs.perPiece')}</td><td className="n">{num(e.total / job.quantity)}</td><td className="n">{data.good > 0 ? num(a.total / data.good) : '–'}</td></tr>,
           <tr key="hours"><td>{t('hours')}</td><td className="n">{num(e.hours, 1)}</td><td className="n">{num(a.hours, 1)}</td></tr>]}
       </Table>
-      {job.status === 'Released' && <p className="muted">{t('jobs.costHint')}</p>}
+      <p className="muted">{data.plannedCostOn ? t('jobs.plannedOn', { d: date(data.plannedCostOn) }) : t('jobs.notPlanned')}{job.status === 'Released' && ` ${t('jobs.costHint')}`}</p>
+      {data.noTime && <p className="answer warn">{t('jobs.noTime')}</p>}
+      {why && <><h3>{t('jobs.why')}</h3>
+        <Table head={[t('jobs.reason'), '#TRY']}>
+          {[...reasons.filter(r => Math.round(why[r])).map(r => <tr key={r}><td>{t(`jobs.reason.${r}`)}</td><td className={'n' + (why[r] > 0 ? ' late' : '')}>{signed(why[r])}</td></tr>),
+            <tr key="total" className="sum"><td>{t('jobs.difference', { n: num(data.good) })}</td><td className="n">{signed(why.total)}</td></tr>]}</Table></>}
       {a.employees.length > 0 && <Table head={[t('jobs.employee'), '#' + t('hours'), '#' + t('cost.labour') + ' (TRY)']}>
         {a.employees.map(x => <tr key={x.employeeId}><td>{meta.employees.find(m => m.id === x.employeeId)?.name}</td><td className="n">{num(x.hours)}</td><td className="n">{money(x.costTry)}</td></tr>)}</Table>}
     </>

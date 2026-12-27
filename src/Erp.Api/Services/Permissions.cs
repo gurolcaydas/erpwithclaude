@@ -9,7 +9,7 @@ public enum Permission
     EditProducts, CreateOrders, DeliverOrders, CreateJobs, ReportJobs, CreatePurchases, UpdateShipments,
     ReceiveGoods, EditCalendar, ViewPurchasePrices, ViewCosts, ViewPay, ManageUsers,
     ManageCustomers, ManageSuppliers, ManageRates, ManageCompany, CreateInvoices, AdjustStock, ViewLog, ManageMoney, InspectGoods, ReceiveReturns, ManageSalesPrices, ManageMaintenance, ManageCrm, ManageAccounting, ImportData,
-    MoveStock, ManageSubcontracting, RequestPurchases, ManageForecast, ScheduleJobs,
+    MoveStock, ManageSubcontracting, RequestPurchases, ManageForecast, ScheduleJobs, ManageCosts,
 }
 
 /// <summary>What each role may do. Everyone who is signed in can see the plan, stock and jobs.</summary>
@@ -23,7 +23,7 @@ public static class Permissions
         [Role.SupplyChain] = Set(Permission.CreatePurchases, Permission.UpdateShipments, Permission.ReceiveGoods, Permission.ViewPurchasePrices, Permission.ManageSuppliers, Permission.ManageSubcontracting, Permission.RequestPurchases),
         [Role.Sales] = Set(Permission.CreateOrders, Permission.ViewCosts, Permission.ManageCustomers, Permission.ReceiveReturns, Permission.ManageSalesPrices, Permission.ManageCrm, Permission.ManageForecast),
         [Role.Warehouse] = Set(Permission.ReceiveGoods, Permission.DeliverOrders, Permission.AdjustStock, Permission.ReceiveReturns, Permission.MoveStock, Permission.RequestPurchases),
-        [Role.Finance] = Set(Permission.ViewPurchasePrices, Permission.ViewCosts, Permission.ViewPay, Permission.ManageCustomers, Permission.ManageRates, Permission.ManageCompany, Permission.CreateInvoices, Permission.ManageMoney, Permission.ManageSalesPrices, Permission.ManageCrm, Permission.ManageAccounting),
+        [Role.Finance] = Set(Permission.ViewPurchasePrices, Permission.ViewCosts, Permission.ViewPay, Permission.ManageCustomers, Permission.ManageRates, Permission.ManageCompany, Permission.CreateInvoices, Permission.ManageMoney, Permission.ManageSalesPrices, Permission.ManageCrm, Permission.ManageAccounting, Permission.ManageCosts),
         [Role.Quality] = Set(Permission.InspectGoods, Permission.ManageCrm),
         [Role.Maintenance] = Set(Permission.ManageMaintenance, Permission.RequestPurchases),
     };

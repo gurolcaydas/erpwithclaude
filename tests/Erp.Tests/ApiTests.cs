@@ -98,7 +98,7 @@ public partial class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         Assert.Equal(JsonValueKind.Null, order.GetProperty("cost").ValueKind);
         Assert.Equal(JsonValueKind.Null, order.GetProperty("marginTry").ValueKind);
         Assert.Equal(HttpStatusCode.Forbidden, (await warehouse.GetAsync("/api/employees/pay")).StatusCode);
-        Assert.Equal(9, (await Get(await server.SignIn("finance"), "/employees/pay")).GetArrayLength());
+        Assert.Equal(11, (await Get(await server.SignIn("finance"), "/employees/pay")).GetArrayLength());
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public partial class ApiTests(ErpServer server) : IClassFixture<ErpServer>
             ["quality"] = ["orders_late", "quality_waiting", "tickets_late", "tasks_due"],
             ["supplychain"] = ["orders_late", "shipments_late", "order_now"],
             ["sales"] = ["orders_late", "tickets_late", "tasks_due", "quotes_expiring"],
-            ["finance"] = ["orders_late", "customers_overdue", "suppliers_overdue", "tickets_late", "tasks_due", "to_invoice"],
+            ["finance"] = ["orders_late", "customers_overdue", "suppliers_overdue", "bills_to_book", "tickets_late", "tasks_due", "to_invoice"],
         };
         foreach (var (role, kinds) in allowed)
         {

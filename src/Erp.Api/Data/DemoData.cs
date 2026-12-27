@@ -17,6 +17,7 @@ public static class DemoData
         var user = new AppUser { Email = "admin@demo.local", Name = "Yönetici", Role = Role.Admin };
         user.PasswordHash = hasher.HashPassword(user, password);
         db.AddRange(user, new Settings { CompanyName = "Şirketim / My company", OvertimePct = 50 });
+        db.AddRange(Department.Offices());
         AddHolidays(db, planning.Today);
         await db.SaveChangesAsync();
     }
@@ -56,6 +57,9 @@ public static class DemoData
         var paint = new Department { Code = "PAINT", Name = "Boyahane", NameEn = "Paint shop" };
         var packing = new Department { Code = "PACK", Name = "Paketleme", NameEn = "Packaging" };
         db.AddRange(wheels, frames, main, paint, packing);
+        var offices = Department.Offices();
+        db.AddRange(offices);
+        Department Office(string code) => offices.Single(d => d.Code == code);
         var day = new Shift { Name = "Gündüz", NameEn = "Day", Start = new(8, 0), End = new(16, 30), BreakMinutes = 30 };
         var evening = new Shift { Name = "Akşam", NameEn = "Evening", Start = new(16, 30), End = new(0, 30), BreakMinutes = 30, ExtraPayPct = 10 };
         var night = new Shift { Name = "Gece", NameEn = "Night", Start = new(0, 30), End = new(8, 0), BreakMinutes = 30, ExtraPayPct = 20 };
@@ -81,12 +85,28 @@ public static class DemoData
         var i = 0;
         foreach (var (name, dep, cost) in new[] { ("Örnek Çalışan 1", wheels, 72000m), ("Örnek Çalışan 2", wheels, 78000m), ("Örnek Çalışan 3", frames, 88000m), ("Örnek Çalışan 4", frames, 84000m),
                      ("Örnek Çalışan 5", main, 70000m), ("Örnek Çalışan 6", main, 74000m), ("Örnek Çalışan 7", main, 76000m),
-                     ("Örnek Çalışan 8", paint, 80000m), ("Örnek Çalışan 9", packing, 68000m) })
+                     ("Örnek Çalışan 8", paint, 80000m), ("Örnek Çalışan 9", packing, 68000m),
+                     ("Örnek Çalışan 10", Office("WARE"), 80000m), ("Örnek Çalışan 11", Office("MGMT"), 95000m) })
         {
             var e = new Employee { Code = $"E-{++i:00}", Name = name, DepartmentId = dep.Id };
             db.Add(e);
             await db.SaveChangesAsync();
             db.Add(new EmployeePay { EmployeeId = e.Id, MonthlyCostTry = cost, WorkedHoursPerMonth = 180, ValidFrom = start });
+        }
+
+        // What finance approved for an hour of work, and who carries the support departments.
+        var opening = new DateOnly(start.Year, start.Month, 1);
+        db.AddRange(new[] { (wheels, 115m), (frames, 170m), (main, 105m), (paint, 150m), (packing, 90m) }.Select(r => new OverheadRateRow { DepartmentId = r.Item1.Id, PerHourTry = r.Item2, ValidFrom = opening, ApprovedBy = by }));
+        db.AddRange(new[] { ("WARE", wheels, 25m), ("WARE", frames, 25m), ("WARE", main, 35m), ("WARE", paint, 10m), ("WARE", packing, 5m), ("MAINT", frames, 50m), ("MAINT", paint, 50m) }
+            .Select(s => new CostShareRow { FromDepartmentId = Office(s.Item1).Id, ToDepartmentId = s.Item2.Id, Pct = s.Item3, ValidFrom = opening }));
+        for (var n = 1; n <= 7; n++)
+        {
+            var month = new DateOnly(today.Year, today.Month, 1).AddMonths(-n);
+            void Spent(ExpenseKind kind, string note, params (Department Department, decimal Amount)[] parts) =>
+                db.AddRange(parts.Select(p => new CostEntry { DepartmentId = p.Department.Id, Kind = kind, Date = month.AddMonths(1).AddDays(-1), Amount = p.Amount, Note = note, CreatedBy = by }));
+            Spent(ExpenseKind.Rent, "Fabrika kirası", (wheels, 10000), (frames, 12000), (main, 14000), (paint, 8000), (packing, 4000), (Office("WARE"), 8000), (Office("MGMT"), 4000));
+            Spent(ExpenseKind.Depreciation, "Makine amortismanı", (wheels, 3000), (frames, 12000), (main, 3000), (paint, 11000), (packing, 1000));
+            Spent(ExpenseKind.Maintenance, "Bakım malzemesi", (Office("MAINT"), 2400 + 300 * (n % 3)));
         }
 
         ItemRow Make(string code, string tr, string en, Department d, decimal kg, decimal safety = 0) =>
@@ -280,7 +300,13 @@ public static class DemoData
         steelBill.Supplier = bursa;
         var tyreBill = Owed("IST-7730", -20, 10, 31800, 6360);
         tyreBill.Supplier = istanbul;
-        db.AddRange(old, steelBill, tyreBill);
+        (steelBill.NotExpense, tyreBill.NotExpense) = (true, true); // parts, so their cost is in the products
+        // Electricity: one bill is divided between the departments, the newest is not yet.
+        var power = new Supplier { Code = "ENERJI", Name = "Örnek Enerji", City = "Bursa", Country = "Türkiye", Email = "fatura@enerji.example" };
+        var (powerBill, newPowerBill) = (Owed("EN-1107", -48, -18, 18400, 3680, "Elektrik"), Owed("EN-1214", -17, 13, 19600, 3920, "Elektrik"));
+        (powerBill.Supplier, newPowerBill.Supplier) = (power, power);
+        powerBill.Costs.AddRange(new[] { (wheels, 1900m), (frames, 6200m), (main, 2600m), (paint, 6800m), (packing, 900m) }.Select(c => new CostEntry { DepartmentId = c.Item1.Id, Kind = ExpenseKind.Energy, Date = powerBill.Date, Amount = c.Item2, CreatedBy = by }));
+        db.AddRange(old, steelBill, tyreBill, powerBill, newPowerBill);
         await db.SaveChangesAsync();
         var (part, halfSteel, advance) = (await Paid(true, -10, 40000, "TRY"), await Paid(false, -9, 30000, "TRY"), await Paid(false, -28, 900, "USD"));
         (part.Customer, halfSteel.Supplier, advance.Supplier) = (council, bursa, shanghai);
@@ -313,7 +339,7 @@ public static class DemoData
                 await ledger.Add(EntryKind.Manual, "", on, on, text, lines.Select(l => new Posting(l.Account, l.Amount)).ToList(), by);
                 await db.SaveChangesAsync();
             }
-            foreach (var bill in await db.Bills.Where(b => b.SupplierId != null && b.PurchaseOrderId == null).ToListAsync()) bill.AccountId = 150;
+            foreach (var bill in await db.Bills.Where(b => b.SupplierId != null && b.PurchaseOrderId == null).ToListAsync()) bill.AccountId = bill.NotExpense ? 150 : 730;
             await db.SaveChangesAsync();
             await Typed(first, "Açılış: banka, makineler ve kredi", ("102", 2400000), ("253", 3600000), ("257", -900000), ("300", -1200000), ("500", -3900000));
             foreach (var month in new[] { first, first.AddMonths(1) })
@@ -424,7 +450,8 @@ public static class DemoData
         async Task History()
         {
             var n = 100;
-            var versions = await db.BomVersions.AsNoTracking().ToListAsync();
+            var versions = await db.BomVersions.AsNoTracking().Include(v => v.Lines).ToListAsync();
+            var data = await planning.Load();
             foreach (var (customer, item, quantity, price, currency, days, late) in new[]
                      {
                          (shop, city, 12m, 12600m, "TRY", 171, 0), (council, city, 30m, 12200m, "TRY", 158, 0), (german, city, 40m, 272m, "EUR", 139, 4), (logistics, cargo, 12m, 20400m, "TRY", 128, 0), (shop, wheelR, 40m, 1950m, "TRY", 117, 0),
@@ -451,6 +478,19 @@ public static class DemoData
                         GoodQuantity = item == city ? quantity + spoiled : quantity, DoneOn = to, DoneBy = by,
                     }).ToList(),
                 };
+                var version = versions.SingleOrDefault(v => v.Id == job.BomVersionId);
+                JobCostService.SavePlan(job, version, data, from);
+                foreach (var l in job.Plan.Where(l => l.ItemId is not null).ToList())
+                {
+                    // A late job used some parts twice, and one shipment of drivetrains was dearer than planned.
+                    var used = l.Quantity + (late > 0 && l.ItemId != drive.Id ? Math.Ceiling(l.Quantity * 0.03m) : 0);
+                    var cost = Math.Round(l.MaterialTry / l.Quantity * used * (l.ItemId == drive.Id ? 1.04m : 1), 4);
+                    job.Parts.Add(new() { ItemId = l.ItemId!.Value, Quantity = used, CostTry = cost, Date = from, CreatedBy = by });
+                    job.MaterialCostTry += cost;
+                    // In and out again, so that today's stock stays as it is.
+                    var at = TimeZoneInfo.ConvertTimeToUtc(from.ToDateTime(new(9, 0)), PlanningService.Istanbul);
+                    foreach (var (amount, reason) in new[] { (used, "receipt"), (-used, "job_use") }) db.Add(new StockMovement { ItemId = l.ItemId.Value, Quantity = amount, PlaceId = StockPlace.Default, Reason = reason, Reference = job.Number, CreatedBy = by, At = at });
+                }
                 db.Add(job);
                 await db.SaveChangesAsync();
                 foreach (var s in steps.Where(s => s.WorkCenterId is not null))
