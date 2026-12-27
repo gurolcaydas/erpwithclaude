@@ -4,7 +4,7 @@ import { languages, useApp } from '../app'
 import { ItemName, Loading, Table } from '../ui'
 
 interface Count { deliveries: number; onTime: number }
-interface Report {
+export interface Report {
   from: string; to: string
   now: { openOrders: number; lateOrders: number; orderBookTry: number; marginTry: number; marginMissing: string[]; stockValueTry: number | null; onHold: number; customersOverdueTry: number | null; suppliersOverdueTry: number | null }
   months: (Count & { month: string; salesTry: number })[]; customers: (Count & { id: number; name: string; salesTry: number })[]; products: { itemId: number; salesTry: number; quantity: number }[]
@@ -20,11 +20,7 @@ export function ReportsPage() {
   if (!data) return <Loading error={error} />
   const share = (part: number, whole: number) => (whole ? percent(part / whole) : '–')
   const raw = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : '')
-  const sum = <T,>(list: T[], of: (x: T) => number) => list.reduce((s, x) => s + of(x), 0)
   const { now } = data
-  const sales = sum(data.months, m => m.salesTry)
-  const deliveries = sum(data.months, m => m.deliveries)
-  const onTime = sum(data.months, m => m.onTime)
   const item = (id: number) => items.get(id)?.code ?? ''
   const center = (id: number) => named(meta.workCenters.find(w => w.id === id))
   return (
@@ -43,10 +39,7 @@ export function ReportsPage() {
 
       <div className="title"><h2>{t('reports.period', { a: date(data.from), b: date(data.to) })}</h2>
         <div className="tabs" role="group" aria-label={t('reports.months')}>{[3, 6, 12].map(n => <button key={n} aria-pressed={n === months} onClick={() => setMonths(n)}>{t('reports.nMonths', { n })}</button>)}</div></div>
-      <div className="two plain">
-        <Columns title={t('reports.sales')} total={`${money(sales)} TRY`} hint={t('reports.salesHint')} rows={data.months.map(m => ({ month: m.month, value: m.salesTry, text: `${num(m.salesTry / 1000, 0)}`, full: `${money(m.salesTry)} TRY` }))} unit={t('reports.thousand')} />
-        <Columns title={t('reports.onTime')} total={share(onTime, deliveries)} hint={t('reports.onTimeHint')} max={100} rows={data.months.map(m => ({ month: m.month, value: m.deliveries ? (m.onTime / m.deliveries) * 100 : null, text: m.deliveries ? percent(m.onTime / m.deliveries, 0) : '–', full: t('reports.ofDeliveries', { n: m.onTime, m: m.deliveries }) }))} />
-      </div>
+      <SalesCharts data={data} />
 
       <div className="two plain">
         <Section title={t('reports.customers')} file="customers" head={[t('customer'), t('reports.salesTry'), t('reports.deliveries'), t('reports.onTime') + ' %']} rows={data.customers.map(c => [c.name, c.salesTry, c.deliveries, raw(c.onTime, c.deliveries)])}>
@@ -68,7 +61,20 @@ export function ReportsPage() {
   )
 }
 
-function Tile({ label, value, note, late, link }: { label: string; value: string; note?: string; late?: boolean; link?: string }) {
+/** Sales and deliveries on time, month by month. */
+export function SalesCharts({ data }: { data: Report }) {
+  const { t, money, num, percent } = useApp()
+  const sum = (of: (m: Report['months'][number]) => number) => data.months.reduce((s, m) => s + of(m), 0)
+  const deliveries = sum(m => m.deliveries)
+  return (
+    <div className="two plain">
+      <Columns title={t('reports.sales')} total={`${money(sum(m => m.salesTry))} TRY`} hint={t('reports.salesHint')} rows={data.months.map(m => ({ month: m.month, value: m.salesTry, text: `${num(m.salesTry / 1000, 0)}`, full: `${money(m.salesTry)} TRY` }))} unit={t('reports.thousand')} />
+      <Columns title={t('reports.onTime')} total={deliveries ? percent(sum(m => m.onTime) / deliveries) : '–'} hint={t('reports.onTimeHint')} max={100} rows={data.months.map(m => ({ month: m.month, value: m.deliveries ? (m.onTime / m.deliveries) * 100 : null, text: m.deliveries ? percent(m.onTime / m.deliveries, 0) : '–', full: t('reports.ofDeliveries', { n: m.onTime, m: m.deliveries }) }))} />
+    </div>
+  )
+}
+
+export function Tile({ label, value, note, late, link }: { label: string; value: string; note?: string; late?: boolean; link?: string }) {
   return <div><dt>{link ? <a href={link}>{label}</a> : label}</dt><dd className={late ? 'late' : ''}>{value}</dd>{note && <small>{note}</small>}</div>
 }
 

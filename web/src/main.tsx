@@ -5,6 +5,7 @@ import { AppContext, languages, translator, type Lang, type Text } from './app'
 import { AccountingPage } from './pages/Accounting'
 import { CalendarPage } from './pages/Calendar'
 import { CrmPage } from './pages/Crm'
+import { DashboardPage } from './pages/Dashboard'
 import { DocumentsPage } from './pages/Documents'
 import { ForecastPage } from './pages/Forecast'
 import { ItemsPage } from './pages/Items'
@@ -29,6 +30,7 @@ import { useHash } from './ui'
 import './style.css'
 
 const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: string[] }[] = [
+  { path: 'dashboard', label: 'nav.dashboard', page: DashboardPage },
   { path: 'orders', label: 'nav.orders', page: OrdersPage },
   { path: 'quotes', label: 'nav.quotes', page: QuotesPage, needs: ['CreateOrders'] },
   { path: 'crm', label: 'nav.crm', page: CrmPage, needs: ['ManageCrm'] },
@@ -118,7 +120,7 @@ function Root() {
         <footer>
           <span>{me.name}<small>{dynamic('role.' + me.role)}</small></span>
           <LanguagePicker lang={lang} setLang={setLang} />
-          <button className="quiet" onClick={() => call('POST', '/logout').then(() => setMe(null))}>{t('signOut')}</button>
+          <button className="quiet" onClick={() => call('POST', '/logout').then(() => { location.hash = ''; setMe(null) })}>{t('signOut')}</button>
         </footer>
       </nav>
       <main key={me.role}><current.page /></main>

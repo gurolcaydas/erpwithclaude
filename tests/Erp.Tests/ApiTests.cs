@@ -76,7 +76,7 @@ public partial class ApiTests(ErpServer server) : IClassFixture<ErpServer>
     public async Task Nothing_is_visible_without_signing_in()
     {
         var client = server.CreateClient();
-        foreach (var path in (string[])["/plan", "/items", "/orders", "/jobs", "/purchases", "/users", "/meta", "/customers", "/quotes", "/edocuments", "/logs/changes"])
+        foreach (var path in (string[])["/dashboard", "/plan", "/items", "/orders", "/jobs", "/purchases", "/users", "/meta", "/customers", "/quotes", "/edocuments", "/logs/changes"])
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api" + path)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/login", new { email = "admin@demo.local", password = "wrong" })).StatusCode);
     }
@@ -99,6 +99,40 @@ public partial class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         Assert.Equal(JsonValueKind.Null, order.GetProperty("marginTry").ValueKind);
         Assert.Equal(HttpStatusCode.Forbidden, (await warehouse.GetAsync("/api/employees/pay")).StatusCode);
         Assert.Equal(9, (await Get(await server.SignIn("finance"), "/employees/pay")).GetArrayLength());
+    }
+
+    [Fact]
+    public async Task The_dashboard_shows_each_role_its_own_work_and_no_costs()
+    {
+        async Task<JsonElement> For(string role) => await Get(await server.SignIn(role), "/dashboard");
+        static HashSet<string> Kinds(JsonElement d) => d.GetProperty("attention").EnumerateArray().Select(a => a.GetProperty("kind").GetString()!).ToHashSet();
+        var admin = await For("admin");
+        var plan = (await Get(await server.SignIn("admin"), "/plan")).GetProperty("plan");
+        var orders = plan.GetProperty("orders").EnumerateArray().ToList();
+        Assert.Equal(orders.Count, admin.GetProperty("openOrders").GetInt32());
+        Assert.Equal(orders.Count(o => o.GetProperty("daysLate").GetInt32() <= 0), admin.GetProperty("ordersOnTime").GetInt32());
+        // Each row that is not about late orders appears only for a role that can act on it.
+        var allowed = new Dictionary<string, string[]>
+        {
+            ["warehouse"] = ["orders_late", "shipments_late"],
+            ["maintenance"] = ["orders_late", "maintenance_due"],
+            ["quality"] = ["orders_late", "quality_waiting", "tickets_late", "tasks_due"],
+            ["supplychain"] = ["orders_late", "shipments_late", "order_now"],
+            ["sales"] = ["orders_late", "tickets_late", "tasks_due", "quotes_expiring"],
+            ["finance"] = ["orders_late", "customers_overdue", "suppliers_overdue", "tickets_late", "tasks_due", "to_invoice"],
+        };
+        foreach (var (role, kinds) in allowed)
+        {
+            var seen = await For(role);
+            Assert.Equal(Kinds(admin).Intersect(kinds).Order(), Kinds(seen).Order());
+            Assert.DoesNotContain("Try\"", seen.GetRawText());
+        }
+        Assert.Contains("customers_overdue", Kinds(admin));
+        int Count(string kind) => admin.GetProperty("attention").EnumerateArray().Where(a => a.GetProperty("kind").GetString() == kind).Sum(a => a.GetProperty("count").GetInt32());
+        Assert.Equal(orders.Count(o => o.GetProperty("daysLate").GetInt32() > 0), Count("orders_late"));
+        Assert.Equal(plan.GetProperty("purchases").EnumerateArray().Count(p => p.GetProperty("urgent").GetBoolean() || DateOnly.Parse(p.GetProperty("orderDate").GetString()!) <= ErpServer.Today), Count("order_now"));
+        // The same despatches as on the invoices page, partly shipped orders included.
+        Assert.Equal((await Get(await server.SignIn("admin"), "/edocuments")).GetProperty("toInvoice").EnumerateArray().Count(x => x.GetProperty("cancellationId").ValueKind == JsonValueKind.Null), Count("to_invoice"));
     }
 
     [Fact]

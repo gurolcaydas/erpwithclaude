@@ -6,6 +6,7 @@ What users notice, newest first. There is no numbered release yet.
 
 ### Added
 
+- A dashboard as the first page: what needs attention for your role, the next deliveries and shipments, how busy the lines are, and sales for roles that may see costs
 - Excel import for departments, suppliers, parts, bills of materials, prices and stock, with a check before saving
 - A start without sample data (`sh start.sh empty`), and a guide for moving your own data in English and Turkish
 - Bills of materials with sub-parts at any depth, stock cards with pictures, supplier codes, lead times and dated price lists

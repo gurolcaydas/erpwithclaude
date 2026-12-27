@@ -111,6 +111,12 @@ The rules behind the plan, the costs, the documents and the books. Read this bef
 
 - Labels are PDFs. The scan page works with a hand scanner, typing, or a phone camera. Browsers allow the camera only over https (or on localhost).
 
+## Dashboard
+
+- The first page after signing in. Everyone sees late orders, the next deliveries and shipments, and the load of the lines.
+- Other work that needs attention appears only for roles that can act on it, for example overdue payments for finance and parts to order for supply chain and planning.
+- Red means something is or will be late. Yellow means something is waiting. Sales figures are shown only to roles that may see costs.
+
 ## Reports
 
 - Sales are delivered orders before KDV. A delivery is on time when it is at the customer by the promised day; a supplier shipment is measured against the first confirmed date.

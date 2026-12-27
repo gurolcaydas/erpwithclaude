@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
 import type { CapacityDay, CapacityLoad, CapacityWeek, MaintenanceState, PlanResponse } from '../types'
-import { ItemName, Loading, RecordForm, Table, useAction } from '../ui'
+import { ItemName, Loading, RecordForm, Table, useAction, useHash } from '../ui'
 import { pegText } from './Supply'
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -16,7 +16,7 @@ export function CalendarPage() {
   const plan = useData<PlanResponse>('/plan')
   const holidays = useData<{ date: string; name: string }[]>('/calendar/holidays')
   const maintenance = useData<MaintenanceState>('/maintenance')
-  const [chosen, setChosen] = useState<number>()
+  const [chosen, setChosen] = useState(Number(useHash()[1]) || undefined)
   const [offset, setOffset] = useState(0)
   const [changing, setChanging] = useState<{ date: string; hours: number; note: string; changed: boolean }>()
   const action = useAction()
@@ -86,22 +86,22 @@ export function CalendarPage() {
   )
 }
 
-function Legend() {
+export function Legend() {
   const { t } = useApp()
   return <ul className="legend"><li>{t('calendar.load')}:</li>{[['s0', t('calendar.free')], ['s1', '%1–25'], ['s2', '%26–50'], ['s3', '%51–75'], ['s4', '%76–100'], ['over', t('calendar.over')]].map(([c, label]) => <li key={c}><i className={c} />{label}</li>)}</ul>
 }
 
 /** All lines side by side: which one is free, and when. */
-function Overview({ capacity, chosen, choose }: { capacity: CapacityLoad[]; chosen: number; choose: (id: number) => void }) {
+export function Overview({ capacity, chosen, choose, weeks: count = 12 }: { capacity: CapacityLoad[]; chosen?: number; weeks?: number; choose: (id: number) => void }) {
   const { t, meta, named, num, percent, shortDate, date } = useApp()
   const lines = new Map(meta.workCenters.flatMap(w => w.lines).map(l => [l.id, l]))
-  const weeks = capacity[0].weeks.slice(0, 12)
+  const weeks = capacity[0].weeks.slice(0, count)
   return (
     <div className="scroll"><table className="heat">
       <thead><tr><th>{t('factory.line')}</th>{weeks.map(w => <th key={w.weekStart}>{shortDate(w.weekStart)}</th>)}</tr></thead>
       <tbody>{capacity.map(c => (
         <tr key={c.lineId}><th><button className="link" aria-pressed={c.lineId === chosen} onClick={() => choose(c.lineId)}>{named(lines.get(c.lineId))}</button><small>{named(meta.workCenters.find(w => w.id === c.workCenterId))}</small></th>
-          {c.weeks.slice(0, 12).map(w => {
+          {c.weeks.slice(0, count).map(w => {
             const x = w.availableHours ? w.plannedHours / w.availableHours : w.plannedHours ? 2 : 0
             const text = w.plannedHours === 0 ? t(w.availableHours ? 'calendar.free' : 'calendar.off') : percent(x, 0)
             return <td key={w.weekStart} className={w.availableHours || w.plannedHours ? shade(x) : 'off'} title={`${named(lines.get(c.lineId))}, ${date(w.weekStart)}: ${num(w.plannedHours, 1)} / ${num(w.availableHours, 1)} ${t('hours')}`}>{text}</td>
