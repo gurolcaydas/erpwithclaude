@@ -10,7 +10,8 @@ public record PurchaseRequestLine(int ItemId, decimal Quantity, List<Peg> For);
 public record NewPurchase(int SupplierId, int RouteId, List<PurchaseRequestLine> Lines);
 public record EtaUpdate(DateOnly NewEta, string Reason, decimal ExtraCostTry);
 /// <param name="SupplierLot">The batch or serial number printed by the supplier.</param>
-public record Receipt(decimal Quantity, string SupplierLot = "");
+/// <param name="PlaceId">Where the goods are put. Null means the usual shelf.</param>
+public record Receipt(decimal Quantity, string SupplierLot = "", int? PlaceId = null);
 
 public static class SupplyEndpoints
 {
@@ -34,36 +35,9 @@ public static class SupplyEndpoints
             }).AsSplitQuery().ToListAsync();
         });
 
-        app.MapPost("/purchases", async (NewPurchase r, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
+        app.MapPost("/purchases", async (NewPurchase r, ErpDb db, PurchaseService purchases, ClaimsPrincipal user) =>
         {
-            if (r.Lines.Count == 0 || r.Lines.Any(l => l.Quantity <= 0) || r.Lines.DistinctBy(l => l.ItemId).Count() != r.Lines.Count) throw new RuleException("purchase_invalid");
-            var route = await db.Set<SupplierRoute>().SingleOrDefaultAsync(x => x.Id == r.RouteId && x.SupplierId == r.SupplierId) ?? throw new RuleException("route_invalid");
-            var data = await planning.Load();
-            var costing = new Costing(data, planning.Today);
-            var orders = await db.Orders.Where(o => o.DeliveredOn == null).ToDictionaryAsync(o => o.Number, o => o.Id);
-            var number = $"PO-{await db.NextNumber("purchase_no")}";
-            var order = new PurchaseOrder { Number = number, SupplierId = r.SupplierId, Mode = route.Mode, Terms = route.Terms, OrderDate = planning.Today, CreatedBy = user.DisplayName() };
-            foreach (var line in r.Lines)
-            {
-                var part = await db.SupplierParts.Include(p => p.Supplier).Include(p => p.Prices).SingleOrDefaultAsync(p => p.ItemId == line.ItemId && p.SupplierId == r.SupplierId)
-                    ?? throw new RuleException("supplier_does_not_sell");
-                var option = PlanningService.Option(part, route);
-                var quantity = option.OrderQuantity(line.Quantity);
-                LandedCost price;
-                try { price = costing.Landed(option, quantity); }
-                catch (MissingCostDataException) { throw new RuleException("price_missing"); }
-                var etd = planning.Today.AddDays(part.LeadTimeDays);
-                var eta = etd.AddDays(route.TransitDays);
-                order.Lines.Add(new PurchaseOrderLine
-                {
-                    ItemId = line.ItemId, SupplierItemCode = part.SupplierItemCode, Quantity = quantity, UnitPrice = price.UnitPrice, Currency = price.Currency,
-                    BoughtFor = string.Join(", ", line.For.Select(p => p.OrderNumber).OfType<string>().Distinct()),
-                    Orders = line.For.Where(p => p.OrderNumber is not null && p.Quantity > 0 && orders.ContainsKey(p.OrderNumber)).GroupBy(p => orders[p.OrderNumber!])
-                        .Select(g => new BoughtForOrder { OrderId = g.Key, Quantity = g.Sum(p => p.Quantity) }).ToList(),
-                    Shipments = [new Shipment { Reference = $"{number}/{order.Lines.Count + 1}", Quantity = quantity, Etd = etd, ConfirmedEta = eta, Eta = eta, CustomsDays = route.CustomsDays }],
-                });
-            }
-            db.Add(order);
+            var order = await purchases.Order(r.SupplierId, r.RouteId, r.Lines, null, user);
             await db.SaveChangesAsync();
             return new { order.Id, order.Number };
         }).Requires(Permission.CreatePurchases);
@@ -87,7 +61,7 @@ public static class SupplyEndpoints
             if (r.Quantity <= 0 || r.Quantity > shipment.Quantity - shipment.ReceivedQuantity) throw new RuleException("receipt_quantity");
             shipment.ReceivedQuantity += r.Quantity;
             if (shipment.ReceivedQuantity == shipment.Quantity) shipment.ArrivedOn = planning.Today;
-            await stock.Put(shipment.Line!.Item!, r.Quantity, InspectionSource.Receipt, shipment.Reference, user.DisplayName(), r.SupplierLot, shipment.PurchaseOrderLineId);
+            await stock.Put(shipment.Line!.Item!, r.Quantity, InspectionSource.Receipt, shipment.Reference, user.DisplayName(), r.SupplierLot, shipment.PurchaseOrderLineId, r.PlaceId);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         }).Requires(Permission.ReceiveGoods);

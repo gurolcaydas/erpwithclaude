@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Erp.Api.Endpoints;
 
-public record BillInput(string Number, int? CustomerId, int? SupplierId, int? PurchaseOrderId, DateOnly Date, DateOnly DueDate, string Currency, decimal Net, decimal Vat, string Note);
+public record BillInput(string Number, int? CustomerId, int? SupplierId, int? PurchaseOrderId, DateOnly Date, DateOnly DueDate, string Currency, decimal Net, decimal Vat, string Note, int? SubcontractId = null);
 /// <param name="Kind">Invoice or Bill.</param>
 /// <param name="Amount">Settled, in the currency of the invoice or bill.</param>
 /// <param name="Taken">Taken from the payment, in its currency.</param>
@@ -117,7 +117,7 @@ public static class MoneyEndpoints
             return new { payment.Id, payment.Number };
         });
 
-        // Lowers what the customer owes for goods that came back: first on the order's own invoice, the rest stays as an advance.
+        // Lowers what the customer owes for goods that came back: first on the order's own invoices, the rest stays as an advance.
         g.MapPost("/returns/{id:int}/credit", async (int id, ReturnCredit r, ErpDb db, MoneyService money, PlanningService planning, ClaimsPrincipal user) =>
         {
             await using var tx = await Begin(db);
@@ -125,15 +125,23 @@ public static class MoneyEndpoints
             if (back.PaymentId is not null && await db.Payments.AnyAsync(p => p.Id == back.PaymentId && p.CancelledOn == null)) throw new RuleException("already_credited");
             var book = await money.Load();
             var number = await db.Invoices.Where(i => i.OrderId == back.OrderId && i.CancellationId == null).Select(i => i.Id).ToListAsync();
-            var invoice = book.Documents.SingleOrDefault(d => d.Kind == "Invoice" && number.Contains(d.Id)) ?? throw new RuleException("order_not_invoiced");
-            if (r.Amount <= 0 || !Cents(r.Amount) || r.Amount > invoice.Total || r.Date > planning.Today || string.IsNullOrWhiteSpace(r.Reference)) throw new RuleException("credit_invalid");
+            var invoices = book.Documents.Where(d => d.Kind == "Invoice" && number.Contains(d.Id)).ToList();
+            if (invoices.Count == 0) throw new RuleException("order_not_invoiced");
+            if (r.Amount <= 0 || !Cents(r.Amount) || r.Amount > invoices.Sum(i => i.Total) || r.Date > planning.Today || string.IsNullOrWhiteSpace(r.Reference)) throw new RuleException("credit_invalid");
             var payment = new Payment
             {
-                Number = $"PM-{await db.NextNumber("payment_no")}", Incoming = true, CustomerId = back.Order!.CustomerId, Date = r.Date, Amount = r.Amount, Currency = invoice.Currency,
+                Number = $"PM-{await db.NextNumber("payment_no")}", Incoming = true, CustomerId = back.Order!.CustomerId, Date = r.Date, Amount = r.Amount, Currency = invoices[0].Currency,
                 Method = PaymentMethod.ReturnInvoice, Reference = r.Reference.Trim(), Note = back.Number, CreatedBy = user.DisplayName(),
             };
-            var used = Math.Min(r.Amount, invoice.Open);
-            if (used > 0) Use(payment, [new("Invoice", invoice.Id, used, used)], book, r.Amount);
+            var uses = new List<UseInput>();
+            var rest = r.Amount;
+            foreach (var i in invoices.Where(i => i.Open > 0))
+            {
+                var used = Math.Min(rest, i.Open);
+                if (used > 0) uses.Add(new("Invoice", i.Id, used, used));
+                rest -= used;
+            }
+            Use(payment, uses, book, r.Amount);
             db.Add(payment);
             await db.SaveChangesAsync();
             back.PaymentId = payment.Id;
@@ -198,6 +206,8 @@ public static class MoneyEndpoints
         await CheckParty(r.CustomerId, r.SupplierId, db);
         await OrderEndpoints.CheckCurrency(db, r.Currency);
         if (r.PurchaseOrderId is not null && !await db.PurchaseOrders.AnyAsync(p => p.Id == r.PurchaseOrderId && p.SupplierId == r.SupplierId)) throw new RuleException("bill_invalid");
+        if (r.SubcontractId is not null && (r.PurchaseOrderId is not null || !await db.Subcontracts.AnyAsync(s => s.Id == r.SubcontractId && s.SupplierId == r.SupplierId))) throw new RuleException("bill_invalid");
+        b.SubcontractId = r.SubcontractId;
         if (r.SupplierId is not null && await db.Bills.AnyAsync(x => x.Id != b.Id && x.SupplierId == r.SupplierId && x.Number == number && x.CancelledOn == null)) throw new RuleException("bill_exists");
         (b.Number, b.CustomerId, b.SupplierId, b.PurchaseOrderId, b.Date, b.DueDate) = (number, r.CustomerId, r.SupplierId, r.PurchaseOrderId, r.Date, r.DueDate);
         (b.Currency, b.Net, b.Vat, b.Total, b.Note) = (r.Currency, r.Net, r.Vat, r.Net + r.Vat, r.Note.Trim());

@@ -22,11 +22,11 @@ public static class DemoData
         foreach (var (role, name) in new[] { (Role.Admin, "Demo Yönetici"), (Role.Planning, "Demo Planlama"), (Role.Production, "Demo Üretim"), (Role.SupplyChain, "Demo Tedarik"),
                      (Role.Sales, "Demo Satış"), (Role.Warehouse, "Demo Depo"), (Role.Finance, "Demo Finans"), (Role.Quality, "Demo Kalite"), (Role.Maintenance, "Demo Bakım") })
         {
-            var user = new AppUser { Email = $"{role.ToString().ToLowerInvariant()}@demo.local", Name = name, Role = role };
+            var user = new AppUser { Email = $"{role.ToString().ToLowerInvariant()}@demo.local", Name = name, Role = role, ApprovalLimitTry = role switch { Role.SupplyChain => 250000, Role.Finance => 1000000, _ => 0 } };
             user.PasswordHash = hasher.HashPassword(user, password);
             db.Add(user);
         }
-        db.Add(new Settings { CompanyName = "Demo Bisiklet A.Ş. (örnek veri / sample data)", TaxNumber = "1234567890", TaxOffice = "Örnek", Street = "Örnek Sanayi Bölgesi 1. Cadde No:1", District = "Nilüfer", City = "Bursa", PostalCode = "16140", Email = "muhasebe@demo.example", OverheadPct = 25, OvertimePct = 50 });
+        db.Add(new Settings { CompanyName = "Demo Bisiklet A.Ş. (örnek veri / sample data)", TaxNumber = "1234567890", TaxOffice = "Örnek", Street = "Örnek Sanayi Bölgesi 1. Cadde No:1", District = "Nilüfer", City = "Bursa", PostalCode = "16140", Email = "muhasebe@demo.example", OverheadPct = 25, OvertimePct = 50, ApprovalFromTry = 150000 });
         db.AddRange(new ExchangeRateRow { Currency = "USD", RateToTry = 45, ValidFrom = start }, new ExchangeRateRow { Currency = "EUR", RateToTry = 52, ValidFrom = start });
         // Fixed-date holidays only. The two religious holidays move every year and have to be entered.
         for (var year = today.Year; year <= today.Year + 1; year++)
@@ -104,11 +104,15 @@ public static class DemoData
             if (File.Exists(file)) db.Add(new ItemPicture { ItemId = item.Id, Content = await File.ReadAllBytesAsync(file), ContentType = "image/png" });
         }
 
-        void Bom(ItemRow parent, params (ItemRow Item, decimal Quantity, decimal Scrap)[] lines) =>
-            db.AddRange(lines.Select(l => new BomLineRow { ParentId = parent.Id, ComponentId = l.Item.Id, Quantity = l.Quantity, ScrapPct = l.Scrap, ValidFrom = start }));
+        void Version(ItemRow parent, int number, DateOnly from, string note, params (ItemRow Item, decimal Quantity, decimal Scrap)[] lines) => db.Add(new BomVersion
+        {
+            ItemId = parent.Id, Number = number, ValidFrom = from, Note = note, CreatedBy = by, CreatedAt = planning.Now, Lines = lines.Select(l => new BomLineRow { ComponentId = l.Item.Id, Quantity = l.Quantity, ScrapPct = l.Scrap }).ToList(),
+        });
+        void Bom(ItemRow parent, params (ItemRow Item, decimal Quantity, decimal Scrap)[] lines) => Version(parent, 1, start, "", lines);
         Bom(city, (frameP, 1, 0), (wheelF, 1, 0), (wheelR, 1, 0), (drive, 1, 0), (brake, 1, 0), (saddle, 1, 0), (bar, 1, 0));
         Bom(cargo, (frameP, 1, 0), (wheelF, 2, 0), (wheelR, 1, 0), (drive, 1, 0), (brake, 1, 0), (saddle, 1, 0), (bar, 1, 0), (box, 1, 0));
-        Bom(wheelF, (rim, 1, 1), (hubF, 1, 0), (spoke, 32, 2), (tyre, 1, 0), (tube, 1, 0));
+        Bom(wheelF, (rim, 1, 2), (hubF, 1, 0), (spoke, 36, 2), (tyre, 1, 0), (tube, 1, 0));
+        Version(wheelF, 2, today.AddDays(-75), "32 delikli göbeğe geçildi, jant firesi azaldı", (rim, 1, 1), (hubF, 1, 0), (spoke, 32, 2), (tyre, 1, 0), (tube, 1, 0));
         Bom(wheelR, (rim, 1, 1), (hubR, 1, 0), (spoke, 36, 2), (tyre, 1, 0), (tube, 1, 0));
         Bom(frameP, (frameW, 1, 0));
         Bom(frameW, (steel, 4.2m, 5), (shell, 1, 0));
@@ -131,8 +135,20 @@ public static class DemoData
             new() { Mode = TransportMode.Road, Terms = Incoterm.EXW, TransitDays = 7, CustomsDays = 2, Currency = "EUR", OriginCharges = 120, FreightPerKg = 1.1m, ForwardingFee = 150, InsurancePct = 0.4m, CustomsFeeTry = 6500 }] };
         var istanbul = new Supplier { Code = "S-IST", Name = "Örnek İstanbul Yan Sanayi", City = "İstanbul", Country = "Türkiye", Email = "siparis@istanbul.example", Routes = [Road(2)] };
         var bursa = new Supplier { Code = "S-BUR", Name = "Örnek Bursa Metal", City = "Bursa", Country = "Türkiye", Email = "satis@bursa.example", Routes = [Road(1)] };
-        db.AddRange(shanghai, germany, istanbul, bursa);
+        var blasting = new Supplier { Code = "S-FAS", Name = "Örnek Kumlama ve Kaplama", City = "Bursa", Country = "Türkiye", Email = "fason@kumlama.example", Routes = [Road(1)] };
+        db.AddRange(shanghai, germany, istanbul, bursa, blasting);
         await db.SaveChangesAsync();
+        db.RoutingSteps.Local.Single(s => s.WorkCenterId is null).SupplierId = blasting.Id;
+
+        // The first warehouse exists in every new database. Parts lie on shelves there, finished bikes in the second one.
+        var store = await db.Warehouses.Include(w => w.Places).SingleAsync();
+        var shipping = new Warehouse { Code = "SVK", Name = "Sevkiyat deposu", NameEn = "Shipping warehouse", Places = [new(), new() { Code = "S-01" }, new() { Code = "S-02" }] };
+        db.Add(shipping);
+        foreach (var code in new[] { "A-01", "A-02", "A-03", "B-01", "B-02", "C-01" }) store.Places.Add(new StockPlace { Code = code });
+        await db.SaveChangesAsync();
+        foreach (var (code, items) in new (string, ItemRow[])[] { ("A-01", [rim, tyre, tube]), ("A-02", [hubF, hubR, spoke]), ("A-03", [drive, brake]), ("B-01", [saddle, bar]), ("B-02", [steel, shell, box]), ("C-01", [wheelF, wheelR, frameP, frameW]) })
+            foreach (var item in items) item.HomePlaceId = store.Places.Single(p => p.Code == code).Id;
+        (city.HomePlaceId, cargo.HomePlaceId) = (shipping.Places[1].Id, shipping.Places[2].Id);
 
         SupplierPart Sells(Supplier s, ItemRow item, string code, int lead, decimal min, decimal lot, decimal duty, string currency, bool preferred, params (decimal From, decimal Price)[] prices) => new()
         {
@@ -157,7 +173,7 @@ public static class DemoData
             // Bikes have serial numbers. Hubs and drivetrains come in batches and are checked before use.
             var lot = item == hubF || item == hubR || item == drive ? new Lot { ItemId = item.Id, Number = $"L{await db.NextNumber("lot_no")}", SupplierNumber = $"SH26-{item.Id:000}", Source = "Açılış", CreatedOn = today } : null;
             if (lot is not null) { db.Add(lot); await db.SaveChangesAsync(); }
-            db.Add(new StockMovement { ItemId = item.Id, Quantity = quantity, LotId = lot?.Id, Reason = "opening", CreatedBy = by, At = planning.Now.AddMonths(-7) });
+            db.Add(new StockMovement { ItemId = item.Id, Quantity = quantity, LotId = lot?.Id, PlaceId = item.HomePlaceId!.Value, Reason = "opening", CreatedBy = by, At = planning.Now.AddMonths(-7) });
         }
         foreach (var item in new[] { hubF, hubR, drive }) (item.Tracking, item.Inspect) = (Tracking.Lot, true);
         foreach (var item in new[] { city, cargo }) item.Tracking = Tracking.Serial;
@@ -260,6 +276,7 @@ public static class DemoData
         await Machines();
         await History();
         await Relations();
+        await Buying();
         await Books();
 
         // One price that runs out soon, to show the warning.
@@ -292,6 +309,43 @@ public static class DemoData
                 await Typed(end, $"{month:yyyy-MM} kirası", ("770", 60000), ("191", 12000), ("102", -72000));
                 if (month == first) await ledger.Close(by);
             }
+        }
+
+        // Frames at the subcontractor, a purchase that waits for approval, and what we hope to sell.
+        async Task Buying()
+        {
+            var version = await db.BomVersions.SingleAsync(v => v.ItemId == frameP.Id);
+            var job = new Job
+            {
+                Number = "WO-0200", ItemId = frameP.Id, Quantity = 6, PlannedStart = today.AddDays(-2), PlannedFinish = today.AddDays(4), MadeFor = "", PartsTaken = true, MaterialCostTry = 8200, BomVersionId = version.Id, CreatedBy = by,
+                Steps = (await db.RoutingSteps.AsNoTracking().Where(s => s.ItemId == frameP.Id).ToListAsync()).Select(s => new JobStep
+                {
+                    Sequence = s.Sequence, Name = s.Name, NameEn = s.NameEn, WorkCenterId = s.WorkCenterId, LineId = s.WorkCenterId is null ? null : painting.Lines[0].Id, SetupHours = s.SetupHours, RunHoursPerUnit = s.RunHoursPerUnit,
+                    SubcontractPriceTry = s.SubcontractPriceTry, SubcontractDays = s.SubcontractDays, SupplierId = s.SupplierId,
+                }).ToList(),
+            };
+            db.Add(job);
+            await db.SaveChangesAsync();
+            db.Add(new SubcontractOrder { Number = $"FS-{await db.NextNumber("subcontract_no")}", JobStepId = job.Steps.Single(s => s.WorkCenterId is null).Id, SupplierId = blasting.Id, Quantity = 6, UnitPrice = 110, Currency = "TRY", SentOn = today.AddDays(-1), DueOn = today.AddDays(2), CreatedBy = by });
+
+            SupplierOffer Quoted(Supplier s, string currency, int lead, decimal price, string note) =>
+                new() { SupplierId = s.Id, RouteId = s.Routes[0].Id, Currency = currency, LeadTimeDays = lead, ValidUntil = today.AddDays(21), Note = note, Lines = [new() { ItemId = drive.Id, Quantity = 200, UnitPrice = price }] };
+            var request = new PurchaseRequest
+            {
+                Number = $"PR-{await db.NextNumber("request_no")}", CreatedOn = today.AddDays(-4), NeededBy = today.AddDays(90), Reason = "Bahar sezonu için aktarma seti", CreatedBy = "Demo Planlama", Status = RequestStatus.Waiting,
+                Lines = [new() { ItemId = drive.Id, Quantity = 200 }], Offers = [Quoted(shanghai, "USD", 18, 27.9m, "200 adet ve üzeri için"), Quoted(germany, "EUR", 7, 41.5m, "")],
+            };
+            db.Add(request);
+            await db.SaveChangesAsync();
+            request.OfferId = request.Offers[0].Id;
+            request.Decisions.Add(new() { Kind = DecisionKind.Submitted, At = planning.Now.AddDays(-1), By = "Demo Tedarik", AmountTry = 200 * 27.9m * 45, Note = "Deniz yolu yetişiyor, Almanya'dan çok daha ucuz." });
+            db.Add(new PurchaseRequest { Number = $"PR-{await db.NextNumber("request_no")}", CreatedOn = today.AddDays(-1), NeededBy = today.AddDays(30), Reason = "Yedek sele", CreatedBy = "Demo Depo", Lines = [new() { ItemId = saddle.Id, Quantity = 40 }] });
+
+            var month = new DateOnly(today.Year, today.Month, 1);
+            foreach (var (item, quantities) in new[] { (city, new[] { 0m, 50, 60, 60, 70, 60 }), (cargo, [0, 0, 20, 15, 15, 20]) })
+                for (var m = 0; m < quantities.Length; m++)
+                    if (quantities[m] > 0) db.Add(new SalesForecast { ItemId = item.Id, Month = month.AddMonths(m), Quantity = quantities[m] });
+            await db.SaveChangesAsync();
         }
 
         async Task Relations()
@@ -354,6 +408,7 @@ public static class DemoData
         async Task History()
         {
             var n = 100;
+            var versions = await db.BomVersions.AsNoTracking().ToListAsync();
             foreach (var (customer, item, quantity, price, currency, days, late) in new[]
                      {
                          (shop, city, 12m, 12600m, "TRY", 171, 0), (council, city, 30m, 12200m, "TRY", 158, 0), (german, city, 40m, 272m, "EUR", 139, 4), (logistics, cargo, 12m, 20400m, "TRY", 128, 0), (shop, wheelR, 40m, 1950m, "TRY", 117, 0),
@@ -365,7 +420,7 @@ public static class DemoData
                 var order = new CustomerOrder
                 {
                     Number = $"SO-0{++n}", Customer = customer, OrderDate = on.AddDays(-50), Item = item, Quantity = quantity, UnitPrice = price, Currency = currency, RequestedDate = on.AddDays(2 - late), PromisedDate = on.AddDays(2 - late),
-                    DeliveryDays = 2, DeliveredOn = on, PenaltyPctPerDay = 0.3m, PenaltyCapPct = 10, Terms = Incoterm.EXW,
+                    DeliveryDays = 2, DeliveredQuantity = quantity, DeliveredOn = on, PenaltyPctPerDay = 0.3m, PenaltyCapPct = 10, Terms = Incoterm.EXW,
                 };
                 db.Add(order);
                 var steps = await db.RoutingSteps.AsNoTracking().Where(s => s.ItemId == item.Id).OrderBy(s => s.Sequence).ToListAsync();
@@ -373,7 +428,7 @@ public static class DemoData
                 var (from, to) = (on.AddDays(-12), on.AddDays(-3));
                 var job = new Job
                 {
-                    Number = $"WO-0{n}", ItemId = item.Id, Quantity = quantity + spoiled, PlannedStart = from, PlannedFinish = to.AddDays(-late), MadeFor = order.Number, Status = JobStatus.Completed, CompletedQuantity = item == city ? quantity + spoiled : quantity, CompletedOn = to, PartsTaken = true, CreatedBy = by,
+                    Number = $"WO-0{n}", ItemId = item.Id, Quantity = quantity + spoiled, PlannedStart = from, PlannedFinish = to.AddDays(-late), MadeFor = order.Number, Status = JobStatus.Completed, CompletedQuantity = item == city ? quantity + spoiled : quantity, CompletedOn = to, PartsTaken = true, CreatedBy = by, BomVersionId = BomService.On(versions.Where(v => v.ItemId == item.Id), from)?.Id,
                     Steps = steps.Select(s => new JobStep
                     {
                         Sequence = s.Sequence, Name = s.Name, NameEn = s.NameEn, WorkCenterId = s.WorkCenterId, SetupHours = s.SetupHours, RunHoursPerUnit = s.RunHoursPerUnit, SubcontractPriceTry = s.SubcontractPriceTry, SubcontractDays = s.SubcontractDays,
@@ -393,7 +448,7 @@ public static class DemoData
 
                 var then = new PlanningService(db, new PastClock(on));
                 var rate = currency == "EUR" ? 52 : 1;
-                var invoice = await new EDocumentService(db, then, new NoGateway()).WriteInvoice(order, null, new InvoiceInput(rate, on.AddDays(30), TransportMode.Road, ""), by);
+                var invoice = await new EDocumentService(db, then, new NoGateway()).WriteInvoice(order, null, null, new InvoiceInput(rate, on.AddDays(30), TransportMode.Road, ""), by);
                 invoice.Status = EDocumentStatus.Accepted;
                 await db.SaveChangesAsync();
                 if (days > 30) db.Add(new Payment

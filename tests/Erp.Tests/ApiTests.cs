@@ -177,8 +177,11 @@ public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         var id = (await Line()).GetProperty("bomLineId").GetInt32();
         (await planning.PutAsJsonAsync($"/api/bom-lines/{id}", new { quantity = 1, scrapPct = 3 })).EnsureSuccessStatusCode();
         Assert.Equal(3, (await Line()).GetProperty("scrapPct").GetDecimal());
+        var versions = (await Get(planning, $"/items/{wheel}/bom-versions")).EnumerateArray().ToList();
+        Assert.Equal((ErpServer.Today.ToString("yyyy-MM-dd"), ErpServer.Today.AddDays(-1).ToString("yyyy-MM-dd")), (versions[0].GetProperty("validFrom").GetString(), versions[1].GetProperty("lastDay").GetString()));
+        Assert.Equal(3, versions[0].GetProperty("changes").EnumerateArray().Single().GetProperty("newScrap").GetDecimal());
         using var scope = server.Services.CreateScope();
-        Assert.Equal(ErpServer.Today, (await scope.ServiceProvider.GetRequiredService<ErpDb>().BomLines.SingleAsync(b => b.Id == id)).ValidTo);
+        Assert.Equal(0, (await scope.ServiceProvider.GetRequiredService<ErpDb>().BomLines.SingleAsync(b => b.Id == id)).ScrapPct);
     }
 
     [Fact]

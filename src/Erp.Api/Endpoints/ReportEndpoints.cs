@@ -20,11 +20,15 @@ public static class ReportEndpoints
                 : amount * (rates.Where(r => r.Currency == currency && r.ValidFrom <= on).OrderByDescending(r => r.ValidFrom).FirstOrDefault()?.RateToTry ?? 0);
 
             // Delivered on time means at the customer by the promised day, so the days on the road count too.
-            var delivered = (await db.Orders.AsNoTracking().Include(o => o.Customer).Where(o => o.DeliveredOn >= from).ToListAsync())
-                .Select(o => (Order: o, On: o.DeliveredOn!.Value, Sales: Try(o.Quantity * o.UnitPrice, o.Currency, o.DeliveredOn!.Value), OnTime: o.DeliveredOn!.Value.AddDays(o.DeliveryDays) <= o.PromisedDate)).ToList();
+            // An order shipped in parts counts once for each part. Orders from before despatch notes were kept count as one delivery.
+            var since = TimeZoneInfo.ConvertTimeToUtc(from.ToDateTime(TimeOnly.MinValue), PlanningService.Istanbul);
+            var delivered = (await db.Despatches.AsNoTracking().Include(d => d.Order!.Customer).Where(d => d.Status != EDocumentStatus.Cancelled && d.IssuedAt >= since).ToListAsync())
+                .Select(d => (Order: d.Order!, d.Quantity, On: DateOnly.FromDateTime(planning.Local(d.IssuedAt))))
+                .Concat((await db.Orders.AsNoTracking().Include(o => o.Customer).Where(o => o.DeliveredOn >= from && !db.Despatches.Any(d => d.OrderId == o.Id && d.Status != EDocumentStatus.Cancelled)).ToListAsync()).Select(o => (Order: o, o.Quantity, On: o.DeliveredOn!.Value)))
+                .Select(d => (d.Order, d.Quantity, d.On, Sales: Try(d.Quantity * d.Order.UnitPrice, d.Order.Currency, d.On), OnTime: d.On.AddDays(d.Order.DeliveryDays) <= d.Order.PromisedDate)).ToList();
             var returned = await db.Returns.Where(r => r.Date >= from).SumAsync(r => r.Quantity);
 
-            var shipments = await db.Shipments.AsNoTrackingWithIdentityResolution().Include(s => s.Line!.PurchaseOrder!.Supplier).Where(s => s.ArrivedOn >= from).ToListAsync();
+            var shipments = await db.Shipments.AsNoTrackingWithIdentityResolution().Include(s => s.Line!.PurchaseOrder!.Supplier).Include(s => s.Line!.Item).Where(s => s.ArrivedOn >= from).ToListAsync();
             var checks = await db.Inspections.AsNoTracking().Where(i => i.DoneOn >= from).ToListAsync();
             var supplierOf = await db.Set<PurchaseOrderLine>().Select(l => new { l.Id, l.PurchaseOrder!.SupplierId }).ToDictionaryAsync(l => l.Id, l => l.SupplierId);
             var prices = user.Can(Permission.ViewPurchasePrices);
@@ -54,15 +58,15 @@ public static class ReportEndpoints
                     return new { Month = m, SalesTry = own.Sum(d => d.Sales), Deliveries = own.Count, OnTime = own.Count(d => d.OnTime) };
                 }),
                 Customers = delivered.GroupBy(d => (d.Order.CustomerId, d.Order.Customer!.Name)).Select(g => new { Id = g.Key.CustomerId, g.Key.Name, SalesTry = g.Sum(d => d.Sales), Deliveries = g.Count(), OnTime = g.Count(d => d.OnTime) }).OrderByDescending(x => x.SalesTry),
-                Products = delivered.GroupBy(d => d.Order.ItemId).Select(g => new { ItemId = g.Key, SalesTry = g.Sum(d => d.Sales), Quantity = g.Sum(d => d.Order.Quantity) }).OrderByDescending(x => x.SalesTry),
+                Products = delivered.GroupBy(d => d.Order.ItemId).Select(g => new { ItemId = g.Key, SalesTry = g.Sum(d => d.Sales), Quantity = g.Sum(d => d.Quantity) }).OrderByDescending(x => x.SalesTry),
                 Suppliers = shipments.GroupBy(s => s.Line!.PurchaseOrder!.Supplier!).Select(g => new
                 {
                     g.Key.Name, Shipments = g.Count(), OnTime = g.Count(s => s.ArrivedOn <= s.ConfirmedEta), AverageDaysLate = Math.Round(g.Average(s => (decimal)Math.Max(0, s.ArrivedOn!.Value.DayNumber - s.ConfirmedEta.DayNumber)), 1),
                     Checked = checks.Where(i => i.PurchaseOrderLineId is { } l && supplierOf[l] == g.Key.Id).Sum(i => i.Quantity), Rejected = checks.Where(i => i.PurchaseOrderLineId is { } l && supplierOf[l] == g.Key.Id).Sum(i => i.Rejected),
-                    BoughtTry = prices ? g.Sum(s => Try(s.ReceivedQuantity * s.Line!.UnitPrice, s.Line.Currency, s.ArrivedOn!.Value)) : (decimal?)null,
+                    BoughtTry = prices ? g.Sum(s => Try(s.ReceivedQuantity / s.Line!.Item!.PurchaseToStock * s.Line.UnitPrice, s.Line.Currency, s.ArrivedOn!.Value)) : (decimal?)null,
                 }).OrderByDescending(x => x.BoughtTry ?? x.Shipments),
                 Quality = checks.GroupBy(i => (i.ItemId, i.Source)).Select(g => new { g.Key.ItemId, g.Key.Source, Checked = g.Sum(i => i.Quantity), Rejected = g.Sum(i => i.Rejected) }).OrderByDescending(x => x.Rejected / x.Checked),
-                Returns = new { Quantity = returned, Delivered = delivered.Sum(d => d.Order.Quantity) },
+                Returns = new { Quantity = returned, Delivered = delivered.Sum(d => d.Quantity) },
                 Production = new { Jobs = jobs.Count, OnTime = jobs.Count(j => j.CompletedOn <= j.PlannedFinish), Started = jobs.Sum(j => j.Quantity), Good = jobs.Sum(j => j.CompletedQuantity) },
                 Hours = plannedHours.Keys.Union(workedHours.Keys).Order().Select(c => new { WorkCenterId = c, Planned = plannedHours.GetValueOrDefault(c), Worked = workedHours.GetValueOrDefault(c) }),
             };
