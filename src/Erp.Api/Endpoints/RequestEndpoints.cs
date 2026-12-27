@@ -85,6 +85,7 @@ public static class RequestEndpoints
         app.MapPost("/purchase-requests/{id:int}/offers/from-prices", async (int id, PriceListOffer r, ErpDb db, PurchaseService purchases) =>
         {
             var request = await Load(db, id, RequestStatus.Open);
+            if (request.Offers.Any(o => o.RouteId == r.RouteId)) throw new RuleException("offer_duplicate");
             var offer = await purchases.FromPriceList(request, r.SupplierId, r.RouteId);
             request.Offers.Add(offer);
             await db.SaveChangesAsync();
@@ -195,6 +196,7 @@ public static class RequestEndpoints
         var currency = r.Currency.Trim().ToUpperInvariant();
         if (currency.Length != 3 || r.LeadTimeDays is < 0 or > 1000 || r.Lines.Count != request.Lines.Count
             || request.Lines.Any(l => r.Lines.SingleOrDefault(x => x.ItemId == l.ItemId) is not { } x || x.Quantity < l.Quantity || x.UnitPrice <= 0)) throw new RuleException("offer_invalid");
+        if (request.Offers.Any(o => o != offer && o.RouteId == r.RouteId)) throw new RuleException("offer_duplicate");
         (offer.SupplierId, offer.RouteId, offer.Currency, offer.LeadTimeDays, offer.ValidUntil, offer.Note) = (r.SupplierId, r.RouteId, currency, r.LeadTimeDays, r.ValidUntil, r.Note.Trim());
         offer.Lines.Clear();
         offer.Lines.AddRange(r.Lines.Select(l => new SupplierOfferLine { ItemId = l.ItemId, Quantity = l.Quantity, UnitPrice = l.UnitPrice }));
