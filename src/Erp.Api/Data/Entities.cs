@@ -11,6 +11,8 @@ public class AppUser
     public required string Name { get; set; }
     public string PasswordHash { get; set; } = "";
     public Role Role { get; set; }
+    /// <summary>Purchases up to this amount can be approved by this person. Zero means none. An administrator has no limit.</summary>
+    public decimal ApprovalLimitTry { get; set; }
     public bool Active { get; set; } = true;
 }
 
@@ -41,22 +43,39 @@ public class ItemRow
     public Tracking Tracking { get; set; }
     /// <summary>Received and finished goods wait for a quality check before they can be used.</summary>
     public bool Inspect { get; set; }
+    /// <summary>The shelf it normally lies on. New goods go there unless a person says otherwise.</summary>
+    public int? HomePlaceId { get; set; }
     public bool Active { get; set; } = true;
     public ItemPicture? Picture { get; set; }
 }
 
 public class ItemPicture { public int ItemId { get; set; } public required byte[] Content { get; set; } public required string ContentType { get; set; } }
 
-/// <summary>Never changed once used: an edit closes this line and opens a new one.</summary>
+/// <summary>
+/// The complete parts list of a product from one day on, until the next version starts. Never changed once it was in use: an edit makes a new version.
+/// </summary>
+public class BomVersion
+{
+    public int Id { get; set; }
+    public int ItemId { get; set; }
+    /// <summary>1, 2, 3 for each product.</summary>
+    public int Number { get; set; }
+    public DateOnly ValidFrom { get; set; }
+    /// <summary>What changed and why.</summary>
+    public string Note { get; set; } = "";
+    public required string CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public List<BomLineRow> Lines { get; set; } = [];
+}
+
 public class BomLineRow
 {
     public int Id { get; set; }
-    public int ParentId { get; set; }
+    public int VersionId { get; set; }
+    public BomVersion? Version { get; set; }
     public int ComponentId { get; set; }
     public decimal Quantity { get; set; }
     public decimal ScrapPct { get; set; }
-    public DateOnly ValidFrom { get; set; }
-    public DateOnly? ValidTo { get; set; }
 }
 
 public class WorkCenterRow
@@ -130,6 +149,8 @@ public class RoutingStepRow
     public decimal RunHoursPerUnit { get; set; }
     public decimal SubcontractPriceTry { get; set; }
     public int SubcontractDays { get; set; }
+    /// <summary>The subcontractor who normally does this step.</summary>
+    public int? SupplierId { get; set; }
 }
 
 public class ExchangeRateRow { public int Id { get; set; } public required string Currency { get; set; } public decimal RateToTry { get; set; } public DateOnly ValidFrom { get; set; } public DateOnly? ValidTo { get; set; } }
@@ -208,6 +229,120 @@ public class PurchaseOrder
     public required string CreatedBy { get; set; }
     public List<PurchaseOrderLine> Lines { get; set; } = [];
 }
+
+/// <summary>Open: quotes are collected. Waiting: one quote was chosen and somebody with a high enough limit has to approve it.</summary>
+public enum RequestStatus { Open, Waiting, Approved, Ordered, Cancelled }
+
+/// <summary>Somebody needs something. Suppliers are asked for quotes, one quote is chosen and approved, and it becomes a purchase order.</summary>
+public class PurchaseRequest
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    public RequestStatus Status { get; set; }
+    public DateOnly CreatedOn { get; set; }
+    public DateOnly? NeededBy { get; set; }
+    public string Reason { get; set; } = "";
+    public required string CreatedBy { get; set; }
+    /// <summary>The chosen quote.</summary>
+    public int? OfferId { get; set; }
+    public int? PurchaseOrderId { get; set; }
+    public PurchaseOrder? PurchaseOrder { get; set; }
+    public uint Version { get; set; }
+    public List<PurchaseRequestItem> Lines { get; set; } = [];
+    public List<SupplierOffer> Offers { get; set; } = [];
+    public List<PurchaseDecision> Decisions { get; set; } = [];
+}
+
+public class PurchaseRequestItem
+{
+    public int Id { get; set; }
+    public int RequestId { get; set; }
+    public int ItemId { get; set; }
+    public ItemRow? Item { get; set; }
+    /// <summary>In stock units.</summary>
+    public decimal Quantity { get; set; }
+    /// <summary>JSON list of the customer orders it is for. They are linked to the purchase order later.</summary>
+    public string For { get; set; } = "[]";
+}
+
+/// <summary>What one supplier quoted for a purchase request, for one way of transport.</summary>
+public class SupplierOffer
+{
+    public int Id { get; set; }
+    public int RequestId { get; set; }
+    public int SupplierId { get; set; }
+    public Supplier? Supplier { get; set; }
+    public int RouteId { get; set; }
+    public required string Currency { get; set; }
+    /// <summary>Days until the goods leave the supplier.</summary>
+    public int LeadTimeDays { get; set; }
+    /// <summary>Last day the quote holds.</summary>
+    public DateOnly? ValidUntil { get; set; }
+    public string Note { get; set; } = "";
+    public List<SupplierOfferLine> Lines { get; set; } = [];
+}
+
+public class SupplierOfferLine
+{
+    public int Id { get; set; }
+    public int OfferId { get; set; }
+    public int ItemId { get; set; }
+    /// <summary>In stock units. Can be more than asked for, because of a minimum order.</summary>
+    public decimal Quantity { get; set; }
+    /// <summary>For one purchase unit.</summary>
+    public decimal UnitPrice { get; set; }
+}
+
+public enum DecisionKind { Submitted, Approved, Rejected }
+
+/// <summary>Who chose, approved or refused, at which amount. Kept even when the request goes back for other quotes.</summary>
+public class PurchaseDecision
+{
+    public int Id { get; set; }
+    public int RequestId { get; set; }
+    public DecisionKind Kind { get; set; }
+    public DateTime At { get; set; }
+    public required string By { get; set; }
+    /// <summary>Value of the goods on that day, before KDV and freight.</summary>
+    public decimal AmountTry { get; set; }
+    public string Note { get; set; } = "";
+}
+
+/// <summary>Pieces of a job that were sent to a subcontractor (fason) for one step. They stay part of the job, so they are not in the stock.</summary>
+public class SubcontractOrder
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    public int JobStepId { get; set; }
+    public JobStep? JobStep { get; set; }
+    public int SupplierId { get; set; }
+    public Supplier? Supplier { get; set; }
+    public decimal Quantity { get; set; }
+    /// <summary>For one piece that comes back, good or not.</summary>
+    public decimal UnitPrice { get; set; }
+    public required string Currency { get; set; }
+    /// <summary>Fixed on the day it was sent, so the job cost does not move later.</summary>
+    public decimal RateToTry { get; set; } = 1;
+    public DateOnly SentOn { get; set; }
+    public DateOnly DueOn { get; set; }
+    public decimal GoodQuantity { get; set; }
+    public decimal ScrapQuantity { get; set; }
+    /// <summary>Everything is back.</summary>
+    public DateOnly? ClosedOn { get; set; }
+    /// <summary>Came back without any work done.</summary>
+    public DateOnly? CancelledOn { get; set; }
+    public string Note { get; set; } = "";
+    public required string CreatedBy { get; set; }
+    public uint Version { get; set; }
+    public List<SubcontractReceipt> Receipts { get; set; } = [];
+
+    public decimal Out => ClosedOn is null && CancelledOn is null ? Quantity - GoodQuantity - ScrapQuantity : 0;
+}
+
+public class SubcontractReceipt { public int Id { get; set; } public int SubcontractOrderId { get; set; } public DateOnly Date { get; set; } public decimal Good { get; set; } public decimal Scrap { get; set; } public required string ReceivedBy { get; set; } }
+
+/// <summary>How many of a product we expect to sell in one month, orders included.</summary>
+public class SalesForecast { public int Id { get; set; } public int ItemId { get; set; } public DateOnly Month { get; set; } public decimal Quantity { get; set; } }
 
 public class PurchaseOrderLine
 {
@@ -324,6 +459,9 @@ public class CustomerOrder
     public required string Currency { get; set; }
     public DateOnly RequestedDate { get; set; }
     public DateOnly PromisedDate { get; set; }
+    /// <summary>Shipped so far. An order can leave in several deliveries, each with its own despatch note.</summary>
+    public decimal DeliveredQuantity { get; set; }
+    /// <summary>Day the last part was shipped. Empty while something is still open.</summary>
     public DateOnly? DeliveredOn { get; set; }
     public int DeliveryDays { get; set; }
     public decimal PenaltyPctPerDay { get; set; }
@@ -424,6 +562,8 @@ public abstract class EDocument
 
 public class Despatch : EDocument
 {
+    /// <summary>How much of the order this delivery holds.</summary>
+    public decimal Quantity { get; set; }
     public DateTime LeavesAt { get; set; }
     public string CarrierName { get; set; } = "";
     public string CarrierTaxNumber { get; set; } = "";
@@ -438,6 +578,8 @@ public class Invoice : EDocument
     public InvoiceKind Kind { get; set; }
     /// <summary>Set when this invoices the parts of a cancelled order instead of a delivery.</summary>
     public int? CancellationId { get; set; }
+    /// <summary>The delivery it invoices. Empty for a cancellation, and for sales from before despatch notes were kept.</summary>
+    public int? DespatchId { get; set; }
     public required string Currency { get; set; }
     public decimal ExchangeRate { get; set; }
     public decimal Net { get; set; }
@@ -463,6 +605,8 @@ public class Bill
     public int? SupplierId { get; set; }
     public Supplier? Supplier { get; set; }
     public int? PurchaseOrderId { get; set; }
+    /// <summary>Set when it is for work done by a subcontractor.</summary>
+    public int? SubcontractId { get; set; }
     public DateOnly Date { get; set; }
     public DateOnly DueDate { get; set; }
     public required string Currency { get; set; }
@@ -556,6 +700,8 @@ public class Job
     public DateOnly PlannedStart { get; set; }
     public DateOnly PlannedFinish { get; set; }
     public string MadeFor { get; set; } = "";
+    /// <summary>The parts list it is made to. Stays the same when a newer version starts. Empty for a product without parts.</summary>
+    public int? BomVersionId { get; set; }
     public JobStatus Status { get; set; }
     public decimal CompletedQuantity { get; set; }
     public DateOnly? CompletedOn { get; set; }
@@ -587,6 +733,7 @@ public class JobStep
     public decimal RunHoursPerUnit { get; set; }
     public decimal SubcontractPriceTry { get; set; }
     public int SubcontractDays { get; set; }
+    public int? SupplierId { get; set; }
     public decimal? GoodQuantity { get; set; }
     public DateOnly? DoneOn { get; set; }
     public string DoneBy { get; set; } = "";
@@ -617,6 +764,62 @@ public class TimeEntry
     public required string EnteredBy { get; set; }
 }
 
+/// <summary>A building or area that holds stock.</summary>
+public class Warehouse
+{
+    public int Id { get; set; }
+    public required string Code { get; set; }
+    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+    public bool Active { get; set; } = true;
+    public List<StockPlace> Places { get; set; } = [];
+}
+
+/// <summary>A shelf or bin. Every warehouse also has one place without a code, for goods that lie on no particular shelf.</summary>
+public class StockPlace
+{
+    /// <summary>In the first warehouse. Goods go here when nobody says where.</summary>
+    public const int Default = 1;
+
+    public int Id { get; set; }
+    public int WarehouseId { get; set; }
+    public Warehouse? Warehouse { get; set; }
+    public string Code { get; set; } = "";
+    public bool Active { get; set; } = true;
+}
+
+/// <summary>A count of one warehouse. The differences enter the stock when it is finished.</summary>
+public class CountSheet
+{
+    public int Id { get; set; }
+    public required string Number { get; set; }
+    public int WarehouseId { get; set; }
+    public Warehouse? Warehouse { get; set; }
+    public DateOnly StartedOn { get; set; }
+    public DateOnly? FinishedOn { get; set; }
+    public DateOnly? CancelledOn { get; set; }
+    public required string CreatedBy { get; set; }
+    public string FinishedBy { get; set; } = "";
+    public uint Version { get; set; }
+    public List<CountLine> Lines { get; set; } = [];
+}
+
+public class CountLine
+{
+    public int Id { get; set; }
+    public int SheetId { get; set; }
+    public int ItemId { get; set; }
+    public ItemRow? Item { get; set; }
+    public int PlaceId { get; set; }
+    public StockPlace? Place { get; set; }
+    public int? LotId { get; set; }
+    public Lot? Lot { get; set; }
+    /// <summary>What the records said when the count was entered. Later movements then do not spoil the difference.</summary>
+    public decimal Expected { get; set; }
+    public decimal? Counted { get; set; }
+    public string CountedBy { get; set; } = "";
+}
+
 /// <summary>Stock is the sum of these. The database refuses updates and deletes; a mistake is corrected with a new entry.</summary>
 public class StockMovement
 {
@@ -625,6 +828,9 @@ public class StockMovement
     public decimal Quantity { get; set; }
     /// <summary>Empty for goods without a number, and for stock from before numbering was switched on.</summary>
     public int? LotId { get; set; }
+    public int PlaceId { get; set; } = StockPlace.Default;
+    /// <summary>The delivery it left with, so that one delivery of several can be undone.</summary>
+    public int? DespatchId { get; set; }
     public required string Reason { get; set; }
     public string Reference { get; set; } = "";
     public required string CreatedBy { get; set; }
@@ -926,6 +1132,10 @@ public class Settings
     public DateOnly? BooksStart { get; set; }
     /// <summary>Nothing can be entered up to this day.</summary>
     public DateOnly? BooksClosedUntil { get; set; }
+    /// <summary>A purchase above this amount needs somebody with a high enough limit. Empty means nothing has to be approved.</summary>
+    public decimal? ApprovalFromTry { get; set; }
+    /// <summary>Parts with at least this many days until they are usable are bought for the sales forecast.</summary>
+    public int ForecastLeadDays { get; set; } = 30;
 
     public string Address => string.Join(", ", new[] { Street, $"{PostalCode} {District}".Trim(), City, "Türkiye" }.Where(x => x != ""));
 }

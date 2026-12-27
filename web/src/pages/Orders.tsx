@@ -36,10 +36,10 @@ export function OrdersPage() {
             <tr key={o.orderId}>
               <td><b>{o.number}</b><small>{o.customer}</small>{order?.quote && <small>{order.quote}</small>}</td>
               <td><ItemName id={o.itemId} /></td>
-              <td className="n">{num(o.quantity)}</td>
+              <td className="n">{num(o.quantity)}{order && order.deliveredQuantity > 0 && <small>{t('orders.deliveredOf', { n: num(order.deliveredQuantity), m: num(order.quantity) })}</small>}</td>
               <td>{date(o.promisedDate)}</td>
               <td>{date(o.expectedDate)}</td>
-              <td>{o.daysLate > 0 ? <span className="tag bad">{t('orders.late', { n: o.daysLate })}</span> : <span className="tag good">{t('orders.onTime')}</span>}<Cause order={o} />{order?.cancellations.map(c => <small key={c.id}>{t('orders.cancelledPart', { n: num(c.quantity) })}: {c.reason}</small>)}</td>
+              <td>{o.daysLate > 0 ? <span className="tag bad">{t('orders.late', { n: o.daysLate })}</span> : <span className="tag good">{t('orders.onTime')}</span>}<Cause order={o} />{order?.cancellations.map(c => <small key={c.id}>{t('orders.cancelledPart', { n: num(c.quantity) })}: {c.reason}</small>)}{order?.deliveries.map(d => <small key={d.number}>{d.number}: {num(d.quantity)}, {date(d.issuedAt.slice(0, 10))}</small>)}</td>
               {costs && <td className="n">{o.marginTry === null ? <small className="problem">{o.costProblem}</small> : <button className="link" onClick={() => setShown(o)}>{money(o.marginTry)}<small>{percent((o.marginPct ?? 0) / 100)}</small></button>}</td>}
               <td className="n buttons">{order && <>
                 {can('CreateOrders') && <><button onClick={() => setEditing(order)}>{t('edit')}</button><button onClick={() => setCancelling(order)}>{t('orders.cancel')}</button></>}
@@ -51,7 +51,7 @@ export function OrdersPage() {
       {closed.length > 0 && <><h2>{t('orders.closed')}</h2>
         <Table head={[t('order'), t('product'), '#' + t('quantity'), t('status'), t('orders.cancellations')]}>
           {closed.map(o => <tr key={o.id}><td><b>{o.number}</b><small>{o.customer}</small></td><td><ItemName id={o.itemId} /></td><td className="n">{num(o.quantity)}</td>
-            <td><span className={`tag ${o.deliveredOn ? 'good' : 'bad'}`}>{t(o.deliveredOn ? 'orders.shipped' : 'orders.cancelled')}</span><small>{date((o.deliveredOn ?? o.cancelledOn)!)}</small></td>
+            <td><span className={`tag ${o.deliveredOn ? 'good' : 'bad'}`}>{t(o.deliveredOn ? 'orders.shipped' : 'orders.cancelled')}</span><small>{date((o.deliveredOn ?? o.cancelledOn)!)}</small>{o.deliveries.length > 1 && <small>{t('orders.inParts', { n: o.deliveries.length })}</small>}</td>
             <td>{o.cancellations.map(c => <small key={c.id}>{date(c.date)}, {num(c.quantity)}: {c.reason} ({c.createdBy}){c.charges && c.charges.length > 0 && <>, {t('orders.charged')} {price(c.charges.reduce((sum, x) => sum + x.quantity * x.unitPrice, 0))} {o.currency}</>}</small>)}</td></tr>)}
         </Table></>}
       {editing && <OrderForm order={editing === 'new' ? undefined : editing} onClose={close} onDone={done} />}
@@ -144,12 +144,13 @@ interface Preview {
 
 function CancelOrder({ order, onClose, onDone }: { order: Order; onClose: () => void; onDone: () => void }) {
   const { t, items } = useApp()
-  const [quantity, setQuantity] = useState(order.quantity)
-  const valid = quantity > 0 && quantity <= order.quantity
+  const left = order.quantity - order.deliveredQuantity
+  const [quantity, setQuantity] = useState(left)
+  const valid = quantity > 0 && quantity <= left
   const { data, error } = useData<Preview>(valid ? `/orders/${order.id}/cancellation?quantity=${quantity}` : null)
   return (
     <Dialog wide title={`${t('orders.cancel')}: ${order.number}, ${order.customer}`} onClose={onClose}>
-      <div className="fields"><Field label={t('orders.cancelQuantity')} hint={t('orders.cancelHint')}><NumberInput value={quantity} max={order.quantity} step={items.get(order.itemId)?.wholeUnits ? 1 : 'any'} onChange={setQuantity} /></Field></div>
+      <div className="fields"><Field label={t('orders.cancelQuantity')} hint={t('orders.cancelHint')}><NumberInput value={quantity} max={left} step={items.get(order.itemId)?.wholeUnits ? 1 : 'any'} onChange={setQuantity} /></Field></div>
       {!valid ? null : data ? <CancelDetails key={quantity} order={order} quantity={quantity} preview={data} onDone={onDone} /> : <Loading error={error} />}
     </Dialog>
   )
@@ -158,7 +159,7 @@ function CancelOrder({ order, onClose, onDone }: { order: Order; onClose: () => 
 function CancelDetails({ order, quantity, preview, onDone }: { order: Order; quantity: number; preview: Preview; onDone: () => void }) {
   const { t, num, named, date, items, unit } = useApp()
   const [reason, setReason] = useState('')
-  const [stop, setStop] = useState(() => (quantity === order.quantity ? preview.jobs.filter(j => !j.started && !j.shared).map(j => j.id) : []))
+  const [stop, setStop] = useState(() => (quantity === order.quantity - order.deliveredQuantity ? preview.jobs.filter(j => !j.started && !j.shared).map(j => j.id) : []))
   const [charges, setCharges] = useState<Charge[]>(() => preview.parts.map(p => ({ code: p.code, name: named(p), quantity: p.quantity, unit: p.unit, unitPrice: p.unitPrice ?? 0, vatPct: p.vatPct })))
   return (
     <Form submit={t('orders.cancel')} onSubmit={async () => { await call('POST', `/orders/${order.id}/cancel`, { quantity, reason, stopJobs: stop, charges }); onDone() }}>
@@ -201,12 +202,13 @@ export function ChargeTable({ charges, set, currency }: { charges: Charge[]; set
 export function Ship({ order, onClose, onDone }: { order: Order; onClose: () => void; onDone: () => void }) {
   const { t, meta, num, named, items } = useApp()
   const now = new Date(Date.now() + 15 * 60000).toLocaleTimeString('sv-SE', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' })
-  const [v, set] = useState({ date: meta.today, time: now, carrierName: '', carrierTaxNumber: '', driverFirstName: '', driverLastName: '', driverId: '', plate: '', other: false, street: '', district: '', city: '', postalCode: '' })
+  const left = order.quantity - order.deliveredQuantity
+  const [v, set] = useState({ quantity: left, warehouseId: null as number | null, date: meta.today, time: now, carrierName: '', carrierTaxNumber: '', driverFirstName: '', driverLastName: '', driverId: '', plate: '', other: false, street: '', district: '', city: '', postalCode: '' })
   const other = (x: typeof v) => x.other
   const [lots, setLots] = useState<Lot[]>([])
   return (
     <Dialog title={`${t('orders.deliver')}: ${order.number}`} onClose={onClose}>
-      <p>{order.customer}: {num(order.quantity)} × {named(items.get(order.itemId))}</p>
+      <p>{order.customer}: {num(left)} × {named(items.get(order.itemId))}{order.deliveredQuantity > 0 && ` (${t('orders.deliveredOf', { n: num(order.deliveredQuantity), m: num(order.quantity) })})`}</p>
       <p className="muted">{t('ship.hint')}</p>
       <Form submit={t('orders.deliver')} onSubmit={async () => {
         const { date, time, other, street, district, city, postalCode, ...rest } = v
@@ -214,6 +216,8 @@ export function Ship({ order, onClose, onDone }: { order: Order; onClose: () => 
         onDone()
       }}>
         <Fields value={v} set={set} fields={[
+          { key: 'quantity', label: t('quantity'), type: 'number', max: left, step: items.get(order.itemId)?.wholeUnits ? 1 : undefined, hint: t('ship.quantityHint') },
+          { key: 'warehouseId', label: t('places.warehouse'), optional: true, options: [[null, t('places.any')], ...meta.warehouses.filter(w => w.active).map((w): [number, string] => [w.id, named(w)])], when: () => meta.warehouses.filter(w => w.active).length > 1 },
           { key: 'date', label: t('ship.date'), type: 'date', from: meta.today }, { key: 'time', label: t('ship.time'), type: 'time' }, { key: 'plate', label: t('ship.plate') },
           { key: 'driverFirstName', label: t('ship.driverFirst') }, { key: 'driverLastName', label: t('ship.driverLast') }, { key: 'driverId', label: t('ship.driverId') },
           { key: 'carrierName', label: t('ship.carrier'), optional: true, hint: t('ship.carrierHint') }, { key: 'carrierTaxNumber', label: t('ship.carrierTax'), optional: true },

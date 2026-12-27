@@ -17,7 +17,7 @@ namespace Erp.Tests;
 /// The server on a real PostgreSQL with the demo factory, on a fixed date. The test database is dropped and rebuilt on every run.
 /// Set ERP_TEST_DB to use another server; its database name must end in "_test".
 /// </summary>
-public sealed class ErpServer : WebApplicationFactory<Program>
+public class ErpServer : WebApplicationFactory<Program>
 {
     public const string Password = "test-password-1";
     public static readonly DateOnly Today = new(2027, 1, 4);
@@ -26,6 +26,7 @@ public sealed class ErpServer : WebApplicationFactory<Program>
     {
         var connection = Environment.GetEnvironmentVariable("ERP_TEST_DB") ?? "Host=localhost;Database=erp_test;Username=erp;Password=erp";
         if (new NpgsqlConnectionStringBuilder(connection).Database?.EndsWith("_test") != true) throw new InvalidOperationException("The test database name must end in _test");
+        connection = new NpgsqlConnectionStringBuilder(connection) { Database = Prefix + new NpgsqlConnectionStringBuilder(connection).Database }.ConnectionString;
         using (var db = new ErpDb(new DbContextOptionsBuilder<ErpDb>().UseNpgsql(connection).Options)) db.Database.EnsureDeleted();
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:Erp", connection);
@@ -35,6 +36,9 @@ public sealed class ErpServer : WebApplicationFactory<Program>
     }
 
     public FakeGateway Gateway { get; } = new();
+
+    /// <summary>Test classes that run at the same time each need their own database.</summary>
+    protected virtual string Prefix => "";
 
     /// <summary>Stands in for an integrator. Starts unconnected, like the real software today.</summary>
     public sealed class FakeGateway : IEDocumentGateway
@@ -177,8 +181,11 @@ public partial class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         var id = (await Line()).GetProperty("bomLineId").GetInt32();
         (await planning.PutAsJsonAsync($"/api/bom-lines/{id}", new { quantity = 1, scrapPct = 3 })).EnsureSuccessStatusCode();
         Assert.Equal(3, (await Line()).GetProperty("scrapPct").GetDecimal());
+        var versions = (await Get(planning, $"/items/{wheel}/bom-versions")).EnumerateArray().ToList();
+        Assert.Equal((ErpServer.Today.ToString("yyyy-MM-dd"), ErpServer.Today.AddDays(-1).ToString("yyyy-MM-dd")), (versions[0].GetProperty("validFrom").GetString(), versions[1].GetProperty("lastDay").GetString()));
+        Assert.Equal(3, versions[0].GetProperty("changes").EnumerateArray().Single().GetProperty("newScrap").GetDecimal());
         using var scope = server.Services.CreateScope();
-        Assert.Equal(ErpServer.Today, (await scope.ServiceProvider.GetRequiredService<ErpDb>().BomLines.SingleAsync(b => b.Id == id)).ValidTo);
+        Assert.Equal(0, (await scope.ServiceProvider.GetRequiredService<ErpDb>().BomLines.SingleAsync(b => b.Id == id)).ScrapPct);
     }
 
     [Fact]
@@ -752,7 +759,7 @@ public partial class ApiTests(ErpServer server) : IClassFixture<ErpServer>
         var planning = await server.SignIn("planning");
         var admin = await server.SignIn("admin");
         var item = Find(await Get(planning, "/items"), "code", "SADDLE");
-        (await planning.PutAsJsonAsync($"/api/items/{Id(item)}", new { code = "SADDLE", name = "Sele", nameEn = "Saddle", type = "Buy", stockUnit = "adet", wholeUnits = true, weightKg = 0.5, safetyStock = 12, inboundDays = 1 })).EnsureSuccessStatusCode();
+        (await planning.PutAsJsonAsync($"/api/items/{Id(item)}", new { code = "SADDLE", name = "Sele", nameEn = "Saddle", type = "Buy", stockUnit = "adet", wholeUnits = true, weightKg = 0.5, safetyStock = 12, inboundDays = 1, homePlaceId = item.GetProperty("homePlaceId").GetInt32() })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Forbidden, (await planning.GetAsync("/api/logs/changes")).StatusCode);
         var entry = (await Get(admin, "/logs/changes?entity=ItemRow&text=saddle")).GetProperty("entries")[0];
         Assert.Equal(("Demo Planlama", "Changed", "SADDLE"), (entry.GetProperty("by").GetString(), entry.GetProperty("action").GetString(), entry.GetProperty("label").GetString()));

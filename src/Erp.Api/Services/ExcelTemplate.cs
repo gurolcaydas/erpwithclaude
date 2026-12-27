@@ -112,8 +112,9 @@ public class ExcelTemplate(ErpDb db, PlanningService planning)
                     ["weight"] = i.WeightKg, ["safety"] = i.SafetyStock, ["inboundDays"] = i.InboundDays, ["jobLot"] = i.JobLotSize, ["vat"] = i.VatPct, ["customsCode"] = i.CustomsCode, ["barcode"] = i.Barcode, ["tracking"] = i.Tracking, ["inspect"] = i.Inspect,
                 });
             case "bom":
-                return (await db.BomLines.Where(b => b.ValidTo == null).Select(b => new { Parent = db.Items.Single(i => i.Id == b.ParentId).Code, Part = db.Items.Single(i => i.Id == b.ComponentId).Code, b.Quantity, b.ScrapPct })
-                    .OrderBy(b => b.Parent).ThenBy(b => b.Part).ToListAsync()).Select(b => new Dictionary<string, object?> { ["parent"] = b.Parent, ["component"] = b.Part, ["quantity"] = b.Quantity, ["scrap"] = b.ScrapPct });
+                var codes = await db.Items.ToDictionaryAsync(i => i.Id, i => i.Code);
+                return (await db.BomVersions.AsNoTracking().Include(v => v.Lines).ToListAsync()).GroupBy(v => v.ItemId).SelectMany(g => BomService.On(g, today)?.Lines.Select(l => (Parent: codes[g.Key], Part: codes[l.ComponentId], l.Quantity, l.ScrapPct)) ?? [])
+                    .OrderBy(b => b.Parent, StringComparer.Ordinal).ThenBy(b => b.Part, StringComparer.Ordinal).Select(b => new Dictionary<string, object?> { ["parent"] = b.Parent, ["component"] = b.Part, ["quantity"] = b.Quantity, ["scrap"] = b.ScrapPct });
             case "purchasePrices":
                 return (await db.SupplierParts.AsNoTracking().Include(p => p.Item).Include(p => p.Supplier!.Routes).Include(p => p.Prices).OrderBy(p => p.Item!.Code).ThenByDescending(p => p.Preferred).ToListAsync())
                     .SelectMany(p => p.Prices.Where(x => x.ValidFrom <= today && (x.ValidTo is null || x.ValidTo > today)).OrderBy(x => x.MinQuantity).Select(x => new Dictionary<string, object?>

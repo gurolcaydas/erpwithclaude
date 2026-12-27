@@ -20,10 +20,16 @@ What users notice, newest first. There is no numbered release yet.
 - Customer contacts, follow-ups and tickets
 - Accounting entries on the Turkish chart of accounts, month closing, income statement and balance sheet
 - Nine roles with permissions, and a log that cannot be changed
+- Warehouses with shelves, transfers and stock counts, and orders shipped in parts with an invoice for each delivery
+- Subcontracting (fason): send the pieces of a job out for one step, see what is still there, take it back in parts, and get the charge into the job cost
+- BOM versions with dates, what changed, and the jobs that use each version
+- Purchase requests with offers from several suppliers, a comparison by cost at our door, and approval limits by amount
+- A sales forecast that buys parts with a long lead time before orders arrive
 - Turkish and English screens
 - `start.sh`, installation guides in English and Turkish, and automatic tests on GitHub
 - A page with pictures of every main screen
 
 ### Fixed
 
+- The amount to bill for a purchase was wrong when the supplier sells in another unit than the stock unit
 - Percentages in English are written 34%, not %34

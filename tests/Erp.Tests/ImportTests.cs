@@ -163,6 +163,38 @@ public partial class ApiTests
     }
 
     [Fact]
+    public async Task A_parts_list_in_use_gets_a_new_version_and_the_shelf_stays()
+    {
+        var admin = await server.SignIn("admin");
+        await Import(admin, await Filled(admin, "en",
+            ("departments", [["code", "XV", "name", "Sürüm", "nameEn", "Version"]]),
+            ("items", [["code", "XV-A", "name", "Ürün", "nameEn", "Product", "type", "Make", "department", "XV", "unit", "adet"], ["code", "XV-P", "name", "Parça", "nameEn", "Part", "type", "Buy", "unit", "adet"], ["code", "XV-Q", "name", "Parça 2", "nameEn", "Part 2", "type", "Buy", "unit", "adet"]]),
+            ("bom", [["parent", "XV-A", "component", "XV-P", "quantity", 2]])), save: true);
+        async Task<JsonElement> Item(string code) => (await Get(admin, "/items")).EnumerateArray().Single(i => i.GetProperty("code").GetString() == code);
+        var product = await Item("XV-A");
+        var id = product.GetProperty("id").GetInt32();
+        var place = (await Get(admin, "/meta")).GetProperty("warehouses")[0].GetProperty("places").EnumerateArray().First(p => p.GetProperty("code").GetString() != "").GetProperty("id").GetInt32();
+        var withPlace = JsonSerializer.Deserialize<Dictionary<string, object?>>(product.GetRawText())!;
+        withPlace["homePlaceId"] = place;
+        (await admin.PutAsJsonAsync($"/api/items/{id}", withPlace)).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync("/api/jobs", new { itemId = id, quantity = 5, start = (await Get(admin, "/meta")).GetProperty("today").GetString(), madeFor = "" })).EnsureSuccessStatusCode();
+
+        var update = await Import(admin, await Filled(admin, "en", ("items", [["code", "XV-A", "weight", 3]]),
+            ("bom", [["parent", "XV-A", "component", "XV-P", "quantity", 4], ["parent", "XV-A", "component", "XV-Q", "quantity", 1]])), save: true);
+        Assert.Empty(Problems(update));
+        Assert.Equal([1, 1, 0], Counts(update, "bom"));
+
+        Assert.Equal(place, (await Item("XV-A")).GetProperty("homePlaceId").GetInt32());
+        // Both rows went into one new version. The job keeps the old one with 2 pieces.
+        var versions = (await Get(admin, $"/items/{id}/bom-versions")).EnumerateArray().ToList();
+        Assert.Equal(2, versions.Count);
+        Assert.Single(versions[1].GetProperty("jobs").EnumerateArray());
+        var old = (await Get(admin, $"/items/{id}/bom?versionId={versions[1].GetProperty("id").GetInt32()}")).GetProperty("tree").GetProperty("components");
+        Assert.Equal(2, Assert.Single(old.EnumerateArray()).GetProperty("quantity").GetDecimal());
+        Assert.Equal(2, (await Get(admin, $"/items/{id}/bom")).GetProperty("tree").GetProperty("components").GetArrayLength());
+    }
+
+    [Fact]
     public async Task Every_problem_is_listed_with_its_row_and_nothing_is_saved()
     {
         var admin = await server.SignIn("admin");

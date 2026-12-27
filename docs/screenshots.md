@@ -76,6 +76,18 @@ Where each number came from and went.
 
 ![Batch and serial numbers](images/batches.png)
 
+### Subcontracting
+
+What is at the subcontractor, and when it is due back.
+
+![Subcontracting](images/subcontracting.png)
+
+### BOM versions
+
+What changed, from which day, and the jobs that use it.
+
+![BOM versions](images/bom-versions.png)
+
 ## Supply and stock
 
 ### Supply
@@ -95,6 +107,24 @@ The orders and jobs that move, and the lost margin.
 The cost at your door, with freight, duty and fees.
 
 ![Compare suppliers](images/compare-suppliers.png)
+
+### Purchase requests
+
+Offers from several suppliers side by side, and who approved.
+
+![Purchase requests](images/purchase-request.png)
+
+### Sales forecast
+
+What you expect to sell, next to what is already ordered.
+
+![Sales forecast](images/forecast.png)
+
+### Stock places
+
+Which shelf in which warehouse, with transfers and stock counts.
+
+![Stock places](images/stock-places.png)
 
 ### Warehouse plan
 

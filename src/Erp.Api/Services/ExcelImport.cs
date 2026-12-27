@@ -15,7 +15,7 @@ public record ImportReport(List<SheetResult> Sheets, List<ImportProblem> Problem
 /// A preview does the same work and then takes it back, so what it shows is what happens.
 /// Known codes are changed, new ones added, and nothing is deleted.
 /// </summary>
-public class ExcelImport(ErpDb db, PlanningService planning, StockService stock)
+public class ExcelImport(ErpDb db, PlanningService planning, StockService stock, BomService boms)
 {
     private const int MostShown = 200;
     private enum Outcome { Added, Changed, Same }
@@ -30,7 +30,7 @@ public class ExcelImport(ErpDb db, PlanningService planning, StockService stock)
         _file = new ExcelReader(content);
         var results = new List<SheetResult>();
         await using var tx = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(2)"); // the BOM lock, see ProductEndpoints
+        await boms.Lock();
         await db.LockStock();
         db.LogChanges = save;
         _departments = await db.Departments.ToDictionaryAsync(d => d.Code);
@@ -40,7 +40,7 @@ public class ExcelImport(ErpDb db, PlanningService planning, StockService stock)
         await Sheet("departments", Department);
         await Sheet("suppliers", Supplier);
         await Sheet("items", Item);
-        if (Rows("bom").Count > 0) await Sheet("bom", await BomRows());
+        if (Rows("bom").Count > 0) await Sheet("bom", await BomRows(by));
         if (Rows("purchasePrices").Count > 0) await PurchasePrices(results);
         if (Rows("salesPrices").Count > 0) await Sheet("salesPrices", await SalesPriceRows());
         if (Rows("stock").Count > 0) await Sheet("stock", await StockRows(by));
@@ -174,7 +174,7 @@ public class ExcelImport(ErpDb db, PlanningService planning, StockService stock)
         var purchaseUnit = row.Text("purchaseUnit", i.PurchaseUnit == i.StockUnit ? unit : i.PurchaseUnit);
         if (old is null && purchaseUnit != unit && !row.Has("purchaseToStock")) throw new CellException("purchaseToStock", "import_required");
         var input = new NewItem(code, row.Text("name", i.Name), row.Text("nameEn", i.NameEn), type, department, unit, whole, row.Amount("weight", i.WeightKg), row.Amount("safety", i.SafetyStock), purchaseUnit, row.Amount("purchaseToStock", i.PurchaseToStock),
-            row.Whole("inboundDays", i.InboundDays), row.Amount("jobLot", i.JobLotSize), row.Amount("vat", i.VatPct), row.Text("customsCode", i.CustomsCode), i.Active, row.Choice("tracking", i.Tracking), row.Yes("inspect", i.Inspect), row.Text("barcode", i.Barcode));
+            row.Whole("inboundDays", i.InboundDays), row.Amount("jobLot", i.JobLotSize), row.Amount("vat", i.VatPct), row.Text("customsCode", i.CustomsCode), i.Active, row.Choice("tracking", i.Tracking), row.Yes("inspect", i.Inspect), row.Text("barcode", i.Barcode), i.HomePlaceId); // shelves are not in the file, so the present one stays
         if (old is not null) await ProductEndpoints.CheckInUse(i, input, db);
         await ProductEndpoints.FillItem(i, input, db);
         if (old is not null) return Changed(i);
@@ -182,27 +182,33 @@ public class ExcelImport(ErpDb db, PlanningService planning, StockService stock)
         return Outcome.Added;
     }
 
-    private async Task<Func<ExcelRow, Task<Outcome>>> BomRows()
+    private async Task<Func<ExcelRow, Task<Outcome>>> BomRows(string by)
     {
         var today = planning.Today;
-        var lines = await db.BomLines.Where(b => b.ValidTo == null).ToDictionaryAsync(b => (b.ParentId, b.ComponentId));
-        var children = lines.Keys.GroupBy(k => k.ParentId).ToDictionary(g => g.Key, g => g.Select(k => k.ComponentId).ToHashSet());
-        return row =>
+        var versions = (await db.BomVersions.Include(v => v.Lines).ToListAsync()).GroupBy(v => v.ItemId).ToDictionary(g => g.Key, g => g.ToList());
+        var current = versions.ToDictionary(p => p.Key, p => BomService.On(p.Value, today));
+        // Versions that start later count too, because they will be used some day.
+        var children = BomService.Lines(versions.Values.SelectMany(v => v)).Where(l => l.ValidTo is null || l.ValidTo > today).GroupBy(l => l.ParentId).ToDictionary(g => g.Key, g => g.Select(l => l.ComponentId).ToHashSet());
+        var changed = new HashSet<int>();
+        return async row =>
         {
             var (parent, part) = (Find(_items, "items", row, "parent"), Find(_items, "items", row, "component"));
             Once("bom", "component", parent.Code, part.Code);
             if (parent.Type != ItemType.Make) throw new CellException("parent", "bom_parent", parent.Code);
-            var old = lines.GetValueOrDefault((parent.Id, part.Id));
+            var old = current.GetValueOrDefault(parent.Id)?.Lines.SingleOrDefault(l => l.ComponentId == part.Id);
             if (old is null) row.NeedsRequired();
             var (quantity, scrap) = (row.Amount("quantity", old?.Quantity ?? 0), row.Amount("scrap", old?.ScrapPct ?? 0));
             ProductEndpoints.CheckLine(quantity, scrap);
-            if (old is not null && old.Quantity == quantity && old.ScrapPct == scrap) return Task.FromResult(Outcome.Same);
+            if (old is not null && old.Quantity == quantity && old.ScrapPct == scrap) return Outcome.Same;
             if (old is null && Contains(part.Id, parent.Id)) throw new CellException("component", "bom_loop", part.Code);
-            if (old is not null) old.ValidTo = today;
             if (!children.TryGetValue(parent.Id, out var below)) children[parent.Id] = below = [];
             below.Add(part.Id);
-            db.Add(new BomLineRow { ParentId = parent.Id, ComponentId = part.Id, Quantity = quantity, ScrapPct = scrap, ValidFrom = today });
-            return Task.FromResult(old is null ? Outcome.Added : Outcome.Changed);
+            // All rows of a product go into one version. One that was in use stays as it was, and its copy gets the changes.
+            if (changed.Add(parent.Id)) current[parent.Id] = await boms.Current(parent.Id, by);
+            var version = current[parent.Id]!;
+            if (version.Lines.SingleOrDefault(l => l.ComponentId == part.Id) is { } line) (line.Quantity, line.ScrapPct) = (quantity, scrap);
+            else version.Lines.Add(new BomLineRow { ComponentId = part.Id, Quantity = quantity, ScrapPct = scrap });
+            return old is null ? Outcome.Added : Outcome.Changed;
         };
 
         bool Contains(int item, int wanted)

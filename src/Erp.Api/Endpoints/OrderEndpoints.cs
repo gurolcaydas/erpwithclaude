@@ -20,7 +20,8 @@ public static class OrderEndpoints
             var prices = user.Can(Permission.ViewCosts) || user.Can(Permission.CreateInvoices);
             return await db.Orders.OrderByDescending(o => o.Id).Select(o => new
             {
-                o.Id, o.Number, o.CustomerId, Customer = o.Customer!.Name, o.Customer.Country, o.ItemId, o.Quantity, o.OrderDate, o.RequestedDate, o.PromisedDate, o.DeliveredOn, o.CancelledOn, o.Terms,
+                o.Id, o.Number, o.CustomerId, Customer = o.Customer!.Name, o.Customer.Country, o.ItemId, o.Quantity, o.OrderDate, o.RequestedDate, o.PromisedDate, o.DeliveredQuantity, o.DeliveredOn, o.CancelledOn, o.Terms,
+                Deliveries = db.Despatches.Where(d => d.OrderId == o.Id && d.Status != EDocumentStatus.Cancelled).OrderBy(d => d.Id).Select(d => new { d.Number, d.Quantity, d.IssuedAt }).ToList(),
                 UnitPrice = prices ? o.UnitPrice : (decimal?)null, o.Currency, o.DeliveryDays,
                 PenaltyPctPerDay = prices ? o.PenaltyPctPerDay : 0, PenaltyCapPct = prices ? o.PenaltyCapPct : 0, OriginCharges = prices ? o.OriginCharges : 0, Freight = prices ? o.Freight : 0,
                 Insurance = prices ? o.Insurance : 0, ImportDutyPct = prices ? o.ImportDutyPct : 0, ImportFees = prices ? o.ImportFees : 0,
@@ -48,6 +49,8 @@ public static class OrderEndpoints
             var order = await Open(id, db);
             // Lowering the quantity is a cancellation: it needs a reason and may have to be paid for.
             if (r.Quantity < order.Quantity) throw new RuleException("order_use_cancel");
+            // The deliveries and invoices already written say who bought what at which price.
+            if (order.DeliveredQuantity > 0 && (r.CustomerId, r.ItemId, r.UnitPrice, r.Currency) != (order.CustomerId, order.ItemId, order.UnitPrice, order.Currency)) throw new RuleException("order_partly_delivered");
             await Check(r, db, r.RequestedDate == order.RequestedDate ? DateOnly.MinValue : planning.Today);
             Fill(order, r);
             await db.SaveChangesAsync();
@@ -57,7 +60,7 @@ public static class OrderEndpoints
         app.MapGet("/orders/{id:int}/cancellation", async (int id, decimal quantity, ErpDb db, PlanningService planning) =>
         {
             var order = await Open(id, db);
-            if (quantity <= 0 || quantity > order.Quantity) throw new RuleException("cancel_quantity");
+            if (quantity <= 0 || quantity > order.Quantity - order.DeliveredQuantity) throw new RuleException("cancel_quantity");
             var jobs = await db.Jobs.Where(j => j.Status == JobStatus.Released && j.MadeFor.Contains(order.Number)).Select(j => new
             {
                 j.Id, j.Number, j.ItemId, j.Quantity, j.MadeFor, Started = j.PartsTaken || j.Times.Any(), Shared = j.MadeFor != order.Number,
@@ -92,7 +95,7 @@ public static class OrderEndpoints
             await db.LockStock();
             var order = await Open(id, db);
             var item = (await db.Items.FindAsync(order.ItemId))!;
-            if (r.Quantity <= 0 || r.Quantity > order.Quantity || item.WholeUnits && r.Quantity % 1 != 0) throw new RuleException("cancel_quantity");
+            if (r.Quantity <= 0 || r.Quantity > order.Quantity - order.DeliveredQuantity || item.WholeUnits && r.Quantity % 1 != 0) throw new RuleException("cancel_quantity");
             if (string.IsNullOrWhiteSpace(r.Reason)) throw new RuleException("cancel_reason");
             var charges = Charges(r.Charges);
             foreach (var job in await db.Jobs.Where(j => r.StopJobs.Contains(j.Id)).ToListAsync())
@@ -107,6 +110,9 @@ public static class OrderEndpoints
             });
             if (r.Quantity == order.Quantity) order.CancelledOn = planning.Today;
             else order.Quantity -= r.Quantity;
+            // The part that was still open is gone, so the order is complete.
+            if (order.DeliveredQuantity > 0 && order.DeliveredQuantity == order.Quantity)
+                order.DeliveredOn = DateOnly.FromDateTime(planning.Local(await db.Despatches.Where(d => d.OrderId == id && d.Status != EDocumentStatus.Cancelled).MaxAsync(d => d.IssuedAt)));
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         }).Requires(Permission.CreateOrders);

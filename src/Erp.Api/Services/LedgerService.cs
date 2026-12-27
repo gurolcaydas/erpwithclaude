@@ -210,7 +210,7 @@ public class LedgerService(ErpDb db, PlanningService planning, MoneyService mone
             var text = $"{b.Number} · {b.Customer?.Name ?? b.Supplier!.Name}";
             var party = b.CustomerId is not null ? In("120", b.Total, b.Currency, Rate(b.Currency, b.Date) ?? 0, b.CustomerId) : In("320", -b.Total, b.Currency, Rate(b.Currency, b.Date) ?? 0, null, b.SupplierId);
             // Money a customer owed from before this software is capital of the first day.
-            var account = b.AccountId is { } id ? codes[id] : b.CustomerId is not null ? "500" : b.PurchaseOrderId is not null ? "150" : null;
+            var account = b.AccountId is { } id ? codes[id] : b.CustomerId is not null ? "500" : b.PurchaseOrderId is not null ? "150" : b.SubcontractId is not null ? "730" : null;
             var vat = account is null || account.StartsWith('5') ? 0 : Round(b.Vat * (Rate(b.Currency, b.Date) ?? 0));
             var problem = Rate(b.Currency, b.Date) is null ? "rate_missing" : account is null ? "account_missing" : null;
             result.Add(new($"Bill/{b.Id}", EntryKind.Bill, b.Date, text, b.CustomerId is not null ? Clean(party, new(account!, -party.Amount + vat), new("391", -vat)) : account is null ? [party] : Clean(party, new(account, -party.Amount - vat), new("191", vat)), problem, b.Id));

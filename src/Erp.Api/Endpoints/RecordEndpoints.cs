@@ -19,7 +19,7 @@ public record ShiftInput(string Name, string NameEn, TimeOnly Start, TimeOnly En
 public record ExchangeRateInput(string Currency, decimal RateToTry, DateOnly ValidFrom);
 public record HolidayInput(DateOnly Date, string Name);
 public record CompanyInput(string CompanyName, string TaxNumber, string TaxOffice, string Street, string District, string City, string PostalCode, string Email, decimal OverheadPct, decimal OvertimePct,
-    string InvoiceProfile, string InvoiceSeries, string ArchiveSeries, string DespatchSeries);
+    string InvoiceProfile, string InvoiceSeries, string ArchiveSeries, string DespatchSeries, decimal? ApprovalFromTry = null, int ForecastLeadDays = 30);
 
 /// <summary>The lists behind everything else. Records that others point to are switched off, not deleted.</summary>
 public static class RecordEndpoints
@@ -295,6 +295,8 @@ public static class RecordEndpoints
             if (r.InvoiceProfile is not ("TEMELFATURA" or "TICARIFATURA")) throw new RuleException("record_invalid");
             (s.CompanyName, s.TaxNumber, s.TaxOffice, s.Street, s.District, s.City, s.PostalCode, s.Email) =
                 (r.CompanyName.Trim(), r.TaxNumber.Trim(), r.TaxOffice.Trim(), r.Street.Trim(), r.District.Trim(), r.City.Trim(), r.PostalCode.Trim(), r.Email.Trim());
+            if (r.ApprovalFromTry < 0 || r.ForecastLeadDays is < 0 or > 1000) throw new RuleException("record_invalid");
+            (s.ApprovalFromTry, s.ForecastLeadDays) = (r.ApprovalFromTry, r.ForecastLeadDays);
             (s.OverheadPct, s.OvertimePct, s.InvoiceProfile, s.InvoiceSeries, s.ArchiveSeries, s.DespatchSeries) = (r.OverheadPct, r.OvertimePct, r.InvoiceProfile, series[0], series[1], series[2]);
             await db.SaveChangesAsync();
         }).Requires(Permission.ManageCompany);

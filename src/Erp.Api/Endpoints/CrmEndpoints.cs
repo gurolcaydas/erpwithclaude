@@ -58,7 +58,7 @@ public static class CrmEndpoints
                 Tickets = await Tickets(db, db.Tickets.Where(t => t.CustomerId == id)),
                 Orders = await db.Orders.Where(o => o.CustomerId == id).OrderByDescending(o => o.Id).Select(o => new
                 {
-                    o.Id, o.Number, o.ItemId, o.Quantity, o.OrderDate, o.PromisedDate, o.DeliveredOn, o.CancelledOn, o.Currency, Value = prices ? o.Quantity * o.UnitPrice : (decimal?)null,
+                    o.Id, o.Number, o.ItemId, o.Quantity, o.OrderDate, o.PromisedDate, o.DeliveredQuantity, o.DeliveredOn, o.CancelledOn, o.Currency, Value = prices ? o.Quantity * o.UnitPrice : (decimal?)null,
                 }).ToListAsync(),
                 Quotes = await db.Quotes.Where(q => q.CustomerId == id).OrderByDescending(q => q.Id).Select(q => new
                 {

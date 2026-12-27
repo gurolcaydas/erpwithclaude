@@ -8,8 +8,10 @@ namespace Erp.Api;
 public record DeliveryAddress(string Street, string District, string City, string PostalCode);
 
 /// <param name="LeavesAt">Local time in Türkiye.</param>
+/// <param name="Quantity">Null ships everything that is still open.</param>
+/// <param name="WarehouseId">Null takes the goods from any warehouse.</param>
 /// <param name="DeliverTo">Null means the customer's address. For an export: the port or customs office in Türkiye.</param>
-public record DespatchInput(DateTime LeavesAt, string CarrierName, string CarrierTaxNumber, string DriverFirstName, string DriverLastName, string DriverId, string Plate, DeliveryAddress? DeliverTo, List<int>? Lots = null);
+public record DespatchInput(DateTime LeavesAt, string CarrierName, string CarrierTaxNumber, string DriverFirstName, string DriverLastName, string DriverId, string Plate, DeliveryAddress? DeliverTo, List<int>? Lots = null, decimal? Quantity = null, int? WarehouseId = null);
 public record InvoiceInput(decimal ExchangeRate, DateOnly? DueDate, TransportMode Mode, string Note);
 
 /// <summary>Writes the official documents and hands them to the integrator. Callers run it inside a transaction.</summary>
@@ -18,7 +20,7 @@ public class EDocumentService(ErpDb db, PlanningService planning, IEDocumentGate
     /// <summary>The tax number the tax office asks for when the buyer has none in Türkiye.</summary>
     private const string ForeignBuyer = "2222222222";
 
-    public async Task<Despatch> WriteDespatch(CustomerOrder order, DespatchInput r, string by)
+    public async Task<Despatch> WriteDespatch(CustomerOrder order, decimal quantity, DespatchInput r, string by)
     {
         var company = await db.Settings.SingleAsync();
         CheckCompany(company);
@@ -34,22 +36,23 @@ public class EDocumentService(ErpDb db, PlanningService planning, IEDocumentGate
         if (driver && (r.DriverFirstName.Trim() == "" || r.DriverId.Trim() == "" || plate == "") || !driver && carrier == "") throw new RuleException("despatch_driver");
         var now = planning.LocalNow;
         if (r.LeavesAt < now.AddDays(-7) || r.LeavesAt > now.AddDays(30)) throw new RuleException("despatch_time");
-        var line = Line(order.Item!, order.Quantity, 0);
+        var line = Line(order.Item!, quantity, 0);
         var buyer = Party(customer);
         var doc = new UblDespatch(await db.NextOfficialNumber(company.DespatchSeries, now.Year), Guid.NewGuid(), now, r.LeavesAt, Party(company), buyer with { TaxNumber = abroad ? ForeignBuyer : buyer.TaxNumber },
             buyer with { Street = to.Street.Trim(), District = to.District.Trim(), City = to.City.Trim(), PostalCode = to.PostalCode, CountryCode = "TR", Country = "Türkiye" },
             [line], order.Number, order.OrderDate, r.CarrierName.Trim(), carrier, r.DriverFirstName.Trim(), r.DriverLastName.Trim(), r.DriverId.Trim(), plate);
         var row = new Despatch
         {
-            Number = doc.Number, Uuid = doc.Uuid, OrderId = order.Id, IssuedAt = planning.Now, Xml = Text(Ubl.Despatch(doc)), CreatedBy = by, LeavesAt = DateTime.SpecifyKind(r.LeavesAt, DateTimeKind.Unspecified),
+            Number = doc.Number, Uuid = doc.Uuid, OrderId = order.Id, Quantity = quantity, IssuedAt = planning.Now, Xml = Text(Ubl.Despatch(doc)), CreatedBy = by, LeavesAt = DateTime.SpecifyKind(r.LeavesAt, DateTimeKind.Unspecified),
             CarrierName = doc.CarrierName, CarrierTaxNumber = carrier, DriverFirstName = doc.DriverFirstName, DriverLastName = doc.DriverLastName, DriverId = doc.DriverId, Plate = plate,
         };
         db.Add(row);
         return row;
     }
 
+    /// <param name="despatch">The delivery to invoice. Null invoices the whole order.</param>
     /// <param name="cancellation">Set to invoice the parts of a cancelled order instead of the delivery.</param>
-    public async Task<Invoice> WriteInvoice(CustomerOrder order, OrderCancellation? cancellation, InvoiceInput r, string by)
+    public async Task<Invoice> WriteInvoice(CustomerOrder order, Despatch? despatch, OrderCancellation? cancellation, InvoiceInput r, string by)
     {
         var company = await db.Settings.SingleAsync();
         CheckCompany(company);
@@ -63,8 +66,7 @@ public class EDocumentService(ErpDb db, PlanningService planning, IEDocumentGate
         if (order.Currency != "TRY" && r.ExchangeRate is <= 0 or > 1_000_000) throw new RuleException("exchange_rate_invalid");
         var now = planning.LocalNow;
         if (r.DueDate < DateOnly.FromDateTime(now)) throw new RuleException("due_date");
-        var despatch = cancellation is null ? await db.Despatches.SingleOrDefaultAsync(d => d.OrderId == order.Id && d.Status != EDocumentStatus.Cancelled) : null;
-        var lines = cancellation is null ? [Line(order.Item!, order.Quantity, order.UnitPrice)]
+        var lines = cancellation is null ? [Line(order.Item!, despatch?.Quantity ?? order.Quantity, order.UnitPrice)]
             : cancellation.Charges.OrderBy(c => c.Id).Select(c => new UblLine(c.Code == "" ? "-" : c.Code, c.Name, c.Quantity, c.Unit, c.UnitPrice, c.VatPct, "")).ToList();
         if (lines.Count == 0) throw new RuleException("nothing_to_invoice");
         var series = kind == InvoiceKind.EArchive ? company.ArchiveSeries : company.InvoiceSeries;
@@ -74,7 +76,7 @@ public class EDocumentService(ErpDb db, PlanningService planning, IEDocumentGate
             despatch?.Number, despatch is null ? null : DateOnly.FromDateTime(planning.Local(despatch.IssuedAt)), order.Terms, r.Mode, r.DueDate, r.Note.Trim());
         var row = new Invoice
         {
-            Number = doc.Number, Uuid = doc.Uuid, OrderId = order.Id, CancellationId = cancellation?.Id, IssuedAt = planning.Now, Xml = Text(Ubl.Invoice(doc)), CreatedBy = by,
+            Number = doc.Number, Uuid = doc.Uuid, OrderId = order.Id, CancellationId = cancellation?.Id, DespatchId = despatch?.Id, IssuedAt = planning.Now, Xml = Text(Ubl.Invoice(doc)), CreatedBy = by,
             Kind = kind, Currency = doc.Currency, ExchangeRate = doc.ExchangeRate, Net = doc.Net, Vat = doc.Vat, Total = doc.Total, DueDate = r.DueDate,
         };
         db.Add(row);

@@ -6,16 +6,20 @@ using Microsoft.EntityFrameworkCore;
 namespace Erp.Api.Endpoints;
 
 public record NewItem(string Code, string Name, string NameEn, ItemType Type, int? DepartmentId, string StockUnit, bool WholeUnits, decimal WeightKg, decimal SafetyStock,
-    string PurchaseUnit = "", decimal PurchaseToStock = 1, int InboundDays = 0, decimal JobLotSize = 0, decimal VatPct = 20, string CustomsCode = "", bool Active = true, Tracking Tracking = Tracking.None, bool Inspect = false, string Barcode = "");
-public record NewBomLine(int ParentId, int ComponentId, decimal Quantity, decimal ScrapPct);
+    string PurchaseUnit = "", decimal PurchaseToStock = 1, int InboundDays = 0, decimal JobLotSize = 0, decimal VatPct = 20, string CustomsCode = "", bool Active = true, Tracking Tracking = Tracking.None, bool Inspect = false, string Barcode = "", int? HomePlaceId = null);
+public record NewBomLine(int ParentId, int ComponentId, decimal Quantity, decimal ScrapPct, int? VersionId = null);
 public record BomLineChange(decimal Quantity, decimal ScrapPct);
+/// <param name="CopyFrom">Start with the parts of this version instead of the one that is valid then.</param>
+public record NewBomVersion(DateOnly ValidFrom, string Note, int? CopyFrom = null);
+public record BomVersionChange(DateOnly ValidFrom, string Note);
 /// <param name="LastDay">Last day the price holds. Empty means until a new price is entered.</param>
 public record NewPrice(decimal MinQuantity, decimal Price, string Currency, DateOnly ValidFrom, DateOnly? LastDay = null);
 public record PriceEnd(DateOnly? LastDay);
 public record SupplierPartChange(string SupplierItemCode, int LeadTimeDays, decimal MinOrderQty, decimal LotSize, decimal DutyPct, decimal ImportVatPct);
-public record RoutingStepInput(int Sequence, string Name, string NameEn, int? WorkCenterId, decimal SetupHours, decimal RunHoursPerUnit, decimal SubcontractPriceTry, int SubcontractDays);
+public record RoutingStepInput(int Sequence, string Name, string NameEn, int? WorkCenterId, decimal SetupHours, decimal RunHoursPerUnit, decimal SubcontractPriceTry, int SubcontractDays, int? SupplierId = null);
+/// <param name="PlaceId">Counts one shelf instead of all of them.</param>
 /// <param name="LotId">Counts one batch instead of the whole item.</param>
-public record StockCount(decimal Counted, string Reason, int? LotId = null);
+public record StockCount(decimal Counted, string Reason, int? LotId = null, int? PlaceId = null);
 public record NewSupplierPart(int SupplierId, string SupplierItemCode, int RouteId, int LeadTimeDays, decimal MinOrderQty, decimal LotSize, decimal DutyPct, decimal Price, string Currency, DateOnly? LastDay = null);
 public record PreferredChoice(int RouteId);
 
@@ -46,13 +50,14 @@ public static class ProductEndpoints
             Suppliers = await db.Suppliers.Include(s => s.Routes).OrderBy(s => s.Code).ToListAsync(),
             Currencies = await db.ExchangeRates.Select(r => r.Currency).Distinct().Order().ToListAsync(),
             Rates = await PriceEndpoints.Rates(db, planning.Today),
+            Warehouses = await db.Warehouses.OrderBy(w => w.Id).Select(w => new { w.Id, w.Code, w.Name, w.NameEn, w.Active, Places = w.Places.OrderBy(p => p.Code).Select(p => new { p.Id, p.Code, p.Active }).ToList() }).ToListAsync(),
             Company = await db.Settings.Select(s => s.CompanyName).SingleAsync(),
         });
 
         app.MapGet("/items", async (ErpDb db) => await db.Items.OrderBy(i => i.Code).Select(i => new
         {
             i.Id, i.Code, i.Name, i.NameEn, i.Type, i.DepartmentId, i.StockUnit, i.WholeUnits, i.PurchaseUnit, i.PurchaseToStock, i.WeightKg, i.SafetyStock,
-            i.InboundDays, i.JobLotSize, i.VatPct, i.CustomsCode, i.Active, i.Tracking, i.Inspect, i.Barcode,
+            i.InboundDays, i.JobLotSize, i.VatPct, i.CustomsCode, i.Active, i.Tracking, i.Inspect, i.Barcode, i.HomePlaceId,
             OnHold = db.Inspections.Where(x => x.ItemId == i.Id && x.DoneOn == null).Sum(x => x.Quantity),
             HasPicture = i.Picture != null,
             OnHand = db.StockMovements.Where(m => m.ItemId == i.Id).Sum(m => m.Quantity),
@@ -82,7 +87,7 @@ public static class ProductEndpoints
             await db.LockStock();
             var item = await db.Items.FindAsync(id) ?? throw new NotFoundException();
             if (r.Counted < 0 || item.WholeUnits && r.Counted % 1 != 0 || string.IsNullOrWhiteSpace(r.Reason)) throw new RuleException("count_invalid");
-            await stock.Count(item, r.Counted, r.Reason.Trim(), user.DisplayName(), r.LotId);
+            await stock.Count(item, r.Counted, r.Reason.Trim(), user.DisplayName(), r.LotId, r.PlaceId);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         }).Requires(Permission.AdjustStock);
@@ -108,14 +113,16 @@ public static class ProductEndpoints
             return new
             {
                 Movements = await db.StockMovements.Where(m => m.ItemId == id).OrderByDescending(m => m.Id).Take(20)
-                    .Select(m => new { m.Quantity, Lot = db.Lots.Where(l => l.Id == m.LotId).Select(l => l.Number).SingleOrDefault(), m.Reason, m.Reference, m.CreatedBy, m.At }).ToListAsync(),
+                    .Select(m => new { m.Quantity, Lot = db.Lots.Where(l => l.Id == m.LotId).Select(l => l.Number).SingleOrDefault(), m.PlaceId, m.Reason, m.Reference, m.CreatedBy, m.At }).ToListAsync(),
+                Places = (await db.StockMovements.Where(m => m.ItemId == id).GroupBy(m => new { m.PlaceId, m.LotId }).Select(g => new { g.Key.PlaceId, g.Key.LotId, Quantity = g.Sum(m => m.Quantity) }).Where(x => x.Quantity != 0).ToListAsync())
+                    .GroupBy(x => x.PlaceId).Select(g => new { PlaceId = g.Key, Quantity = g.Sum(x => x.Quantity), Lots = g.Count(x => x.LotId != null) }).OrderBy(x => x.PlaceId),
                 Checks = await db.QualityChecks.Where(c => c.ItemId == id).OrderBy(c => c.Sequence).ThenBy(c => c.Id).ToListAsync(),
                 Steps = await db.RoutingSteps.Where(s => s.ItemId == id).OrderBy(s => s.Sequence).Select(s => new
                 {
-                    s.Id, s.Sequence, s.Name, s.NameEn, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, SubcontractPriceTry = user.Can(Permission.ViewCosts) ? s.SubcontractPriceTry : (decimal?)null, s.SubcontractDays,
+                    s.Id, s.Sequence, s.Name, s.NameEn, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, SubcontractPriceTry = user.Can(Permission.ViewCosts) ? s.SubcontractPriceTry : (decimal?)null, s.SubcontractDays, s.SupplierId,
                 }).ToListAsync(),
-                UsedIn = await db.BomLines.Where(b => b.ComponentId == id && b.ValidFrom <= today && (b.ValidTo == null || b.ValidTo > today))
-                    .Select(b => new { b.ParentId, b.Quantity }).ToListAsync(),
+                UsedIn = BomService.Lines(await db.BomVersions.AsNoTracking().Include(v => v.Lines).ToListAsync()).Where(b => b.ComponentId == id && Validity.Covers(b.ValidFrom, b.ValidTo, today))
+                    .Select(b => new { b.ParentId, b.Quantity }),
                 Suppliers = await db.SupplierParts.Where(p => p.ItemId == id).OrderByDescending(p => p.Preferred).ThenBy(p => p.Supplier!.Code).Select(p => new
                 {
                     p.Id, p.SupplierId, p.SupplierItemCode, p.LeadTimeDays, p.MinOrderQty, p.LotSize, p.DutyPct, p.ImportVatPct, p.Preferred, p.PreferredRouteId,
@@ -138,11 +145,13 @@ public static class ProductEndpoints
             await db.SaveChangesAsync();
         }).Requires(Permission.EditProducts);
 
-        app.MapGet("/items/{id:int}/bom", async (int id, decimal? quantity, PlanningService planning, ClaimsPrincipal user) =>
+        app.MapGet("/items/{id:int}/bom", async (int id, decimal? quantity, int? versionId, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
         {
             var data = await planning.Load();
             if (data.Items.All(i => i.Id != id)) throw new NotFoundException();
             if (quantity is <= 0) throw new RuleException("quantity_invalid");
+            if (versionId is not null)
+                data = BomService.With(data, await db.BomVersions.AsNoTracking().Include(v => v.Lines).SingleOrDefaultAsync(v => v.Id == versionId && v.ItemId == id) ?? throw new NotFoundException());
             if (user.Can(Permission.ViewCosts))
             {
                 try { return new { Tree = new Costing(data, planning.Today).Explode(id, quantity ?? 1), Problem = (string?)null }; }
@@ -151,35 +160,102 @@ public static class ProductEndpoints
             return new { Tree = Costing.Structure(data, planning.Today, id, quantity ?? 1), Problem = (string?)null };
         });
 
-        app.MapPost("/bom-lines", async (NewBomLine r, ErpDb db, PlanningService planning) =>
+        // Every version with what changed against the one before, and the jobs made to it.
+        app.MapGet("/items/{id:int}/bom-versions", async (int id, ErpDb db, PlanningService planning, BomService boms) =>
         {
-            CheckLine(r.Quantity, r.ScrapPct);
+            var versions = await boms.Versions(id);
+            var today = BomService.On(versions, planning.Today);
+            var jobs = (await db.Jobs.Where(j => j.ItemId == id && j.BomVersionId != null).OrderByDescending(j => j.Id).Select(j => new { j.BomVersionId, j.Number, j.Status, j.Quantity, j.PlannedStart }).ToListAsync()).ToLookup(j => j.BomVersionId);
+            return versions.Select((v, i) =>
+            {
+                var before = (i == 0 ? [] : versions[i - 1].Lines).ToDictionary(l => l.ComponentId);
+                var now = v.Lines.ToDictionary(l => l.ComponentId);
+                return new
+                {
+                    v.Id, v.Number, v.ValidFrom, LastDay = i + 1 < versions.Count ? versions[i + 1].ValidFrom.AddDays(-1) : (DateOnly?)null, v.Note, v.CreatedBy, v.CreatedAt,
+                    Current = v.Id == today?.Id, CanChange = v.ValidFrom >= planning.Today && !jobs[v.Id].Any(), Jobs = jobs[v.Id],
+                    Changes = i == 0 ? [] : before.Keys.Union(now.Keys).Select(c => (Id: c, Old: before.GetValueOrDefault(c), New: now.GetValueOrDefault(c)))
+                        .Where(c => (c.Old?.Quantity, c.Old?.ScrapPct) != (c.New?.Quantity, c.New?.ScrapPct))
+                        .Select(c => new { ComponentId = c.Id, OldQuantity = c.Old?.Quantity, NewQuantity = c.New?.Quantity, OldScrap = c.Old?.ScrapPct, NewScrap = c.New?.ScrapPct }).ToArray(),
+                };
+            }).Reverse();
+        });
+
+        app.MapPost("/items/{id:int}/bom-versions", async (int id, NewBomVersion r, ErpDb db, PlanningService planning, BomService boms, ClaimsPrincipal user) =>
+        {
             await using var tx = await db.Database.BeginTransactionAsync();
-            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(2)"); // two edits at once could each be fine but form a loop together
-            var data = await planning.Load();
-            if (data.Items.SingleOrDefault(i => i.Id == r.ParentId)?.Type != ItemType.Make || data.Items.All(i => i.Id != r.ComponentId)) throw new RuleException("bom_parent");
-            var bom = new Bom(data.BomLines, planning.Today);
-            if (bom.WouldCreateCycle(r.ParentId, r.ComponentId)) throw new RuleException("bom_loop");
-            if (bom.Components(r.ParentId).Any(c => c.ComponentId == r.ComponentId)) throw new RuleException("bom_duplicate");
-            db.Add(new BomLineRow { ParentId = r.ParentId, ComponentId = r.ComponentId, Quantity = r.Quantity, ScrapPct = r.ScrapPct, ValidFrom = planning.Today });
+            await boms.Lock();
+            if ((await db.Items.FindAsync(id))?.Type != ItemType.Make) throw new RuleException("bom_parent");
+            if (r.ValidFrom < planning.Today) throw new RuleException("bom_version_past");
+            var version = await boms.Start(id, r.ValidFrom, r.Note, user.DisplayName(), r.CopyFrom);
+            foreach (var l in version.Lines) await boms.CheckLoop(id, l.ComponentId);
+            await tx.CommitAsync();
+            return new { version.Id, version.Number };
+        }).Requires(Permission.EditProducts);
+
+        app.MapPut("/bom-versions/{id:int}", async (int id, BomVersionChange r, ErpDb db, PlanningService planning, BomService boms) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await boms.Lock();
+            var version = await db.BomVersions.FindAsync(id) ?? throw new NotFoundException();
+            if (r.ValidFrom != version.ValidFrom)
+            {
+                if (!await boms.CanChange(version)) throw new RuleException("bom_version_old");
+                if (r.ValidFrom < planning.Today) throw new RuleException("bom_version_past");
+            }
+            (version.ValidFrom, version.Note) = (r.ValidFrom, r.Note.Trim());
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         }).Requires(Permission.EditProducts);
 
-        app.MapPut("/bom-lines/{id:int}", async (int id, BomLineChange r, ErpDb db, PlanningService planning) =>
+        // Only a version that nothing was made to yet.
+        app.MapDelete("/bom-versions/{id:int}", async (int id, ErpDb db, BomService boms) =>
         {
-            CheckLine(r.Quantity, r.ScrapPct);
-            var line = await OpenLine(db, id);
-            line.ValidTo = planning.Today;
-            db.Add(new BomLineRow { ParentId = line.ParentId, ComponentId = line.ComponentId, Quantity = r.Quantity, ScrapPct = r.ScrapPct, ValidFrom = planning.Today });
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await boms.Lock();
+            var version = await db.BomVersions.FindAsync(id) ?? throw new NotFoundException();
+            if (!await boms.CanChange(version)) throw new RuleException("bom_version_old");
+            db.Remove(version);
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
         }).Requires(Permission.EditProducts);
 
-        app.MapDelete("/bom-lines/{id:int}", async (int id, ErpDb db, PlanningService planning) =>
+        // Without a version, today's list is changed. If it was already in use, that starts a new version from today.
+        app.MapPost("/bom-lines", async (NewBomLine r, ErpDb db, PlanningService planning, BomService boms, ClaimsPrincipal user) =>
         {
-            (await OpenLine(db, id)).ValidTo = planning.Today;
+            CheckLine(r.Quantity, r.ScrapPct);
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await boms.Lock();
+            if ((await db.Items.FindAsync(r.ParentId))?.Type != ItemType.Make || !await db.Items.AnyAsync(i => i.Id == r.ComponentId)) throw new RuleException("bom_parent");
+            await boms.CheckLoop(r.ParentId, r.ComponentId);
+            var version = r.VersionId is null ? await boms.Current(r.ParentId, user.DisplayName())
+                : await boms.Changeable(await db.BomVersions.Include(v => v.Lines).SingleOrDefaultAsync(v => v.Id == r.VersionId && v.ItemId == r.ParentId) ?? throw new NotFoundException(), user.DisplayName());
+            if (version.Lines.Any(l => l.ComponentId == r.ComponentId)) throw new RuleException("bom_duplicate");
+            version.Lines.Add(new BomLineRow { ComponentId = r.ComponentId, Quantity = r.Quantity, ScrapPct = r.ScrapPct });
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return new { VersionId = version.Id, version.Number };
         }).Requires(Permission.EditProducts);
+
+        async Task<object> ChangeLine(int id, BomLineChange? r, ErpDb db, BomService boms, ClaimsPrincipal user)
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await boms.Lock();
+            var old = await db.BomLines.Include(l => l.Version!.Lines).SingleOrDefaultAsync(l => l.Id == id) ?? throw new NotFoundException();
+            var version = await boms.Changeable(old.Version!, user.DisplayName());
+            var line = version.Lines.Single(l => l.ComponentId == old.ComponentId);
+            if (r is null) db.Remove(line);
+            else (line.Quantity, line.ScrapPct) = (r.Quantity, r.ScrapPct);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return new { VersionId = version.Id, version.Number };
+        }
+        app.MapPut("/bom-lines/{id:int}", (int id, BomLineChange r, ErpDb db, BomService boms, ClaimsPrincipal user) =>
+        {
+            CheckLine(r.Quantity, r.ScrapPct);
+            return ChangeLine(id, r, db, boms, user);
+        }).Requires(Permission.EditProducts);
+        app.MapDelete("/bom-lines/{id:int}", (int id, ErpDb db, BomService boms, ClaimsPrincipal user) => ChangeLine(id, null, db, boms, user)).Requires(Permission.EditProducts);
 
         app.MapPost("/items/{id:int}/suppliers", async (int id, NewSupplierPart r, ErpDb db, PlanningService planning) =>
         {
@@ -285,7 +361,7 @@ public static class ProductEndpoints
     {
         // Stock, prices and BOMs are written in this unit, so changing it would change what they mean.
         if (item.StockUnit != r.StockUnit.Trim() && (await db.StockMovements.AnyAsync(m => m.ItemId == item.Id) || await db.BomLines.AnyAsync(b => b.ComponentId == item.Id))) throw new RuleException("unit_in_use");
-        if (item.Type != r.Type && (await db.BomLines.AnyAsync(b => b.ParentId == item.Id) || await db.SupplierParts.AnyAsync(p => p.ItemId == item.Id) || await db.Jobs.AnyAsync(j => j.ItemId == item.Id))) throw new RuleException("type_in_use");
+        if (item.Type != r.Type && (await db.BomVersions.AnyAsync(b => b.ItemId == item.Id) || await db.SupplierParts.AnyAsync(p => p.ItemId == item.Id) || await db.Jobs.AnyAsync(j => j.ItemId == item.Id))) throw new RuleException("type_in_use");
     }
 
     internal static async Task FillItem(ItemRow i, NewItem r, ErpDb db)
@@ -303,6 +379,8 @@ public static class ProductEndpoints
         (i.Tracking, i.Inspect, i.Barcode) = (r.Tracking, r.Inspect, r.Barcode.Trim());
         if (i.Tracking == Tracking.Serial && !i.WholeUnits) throw new RuleException("serial_whole");
         (i.PurchaseUnit, i.PurchaseToStock) = string.IsNullOrWhiteSpace(r.PurchaseUnit) ? (unit, 1) : (r.PurchaseUnit.Trim(), r.PurchaseToStock);
+        if (r.HomePlaceId is not null && !await db.Places.AnyAsync(p => p.Id == r.HomePlaceId)) throw new RuleException("place_invalid");
+        i.HomePlaceId = r.HomePlaceId;
         (i.InboundDays, i.JobLotSize, i.VatPct, i.CustomsCode, i.Active) = (r.InboundDays, r.JobLotSize, r.VatPct, customs, r.Active);
     }
 
@@ -313,6 +391,8 @@ public static class ProductEndpoints
         await using var tx = await db.Database.BeginTransactionAsync();
         (s.Sequence, s.Name, s.NameEn, s.WorkCenterId) = (r.Sequence, r.Name.Trim(), string.IsNullOrWhiteSpace(r.NameEn) ? r.Name.Trim() : r.NameEn.Trim(), r.WorkCenterId);
         (s.SetupHours, s.RunHoursPerUnit, s.SubcontractPriceTry, s.SubcontractDays) = r.WorkCenterId is null ? (0m, 0m, r.SubcontractPriceTry, r.SubcontractDays) : (r.SetupHours, r.RunHoursPerUnit, 0m, 0);
+        if (r.SupplierId is not null && !await db.Suppliers.AnyAsync(x => x.Id == r.SupplierId)) throw new RuleException("step_invalid");
+        s.SupplierId = r.WorkCenterId is null ? r.SupplierId : null;
         if (s.Id == 0) db.Add(s);
         await db.SaveChangesAsync();
         await RecordEndpoints.CheckLines(db);
@@ -329,9 +409,6 @@ public static class ProductEndpoints
         if (minQuantity < 0 || price <= 0) throw new RuleException("price_invalid");
         if (currency != "TRY" && !await db.ExchangeRates.AnyAsync(r => r.Currency == currency)) throw new RuleException("currency_unknown");
     }
-
-    private static async Task<BomLineRow> OpenLine(ErpDb db, int id) =>
-        await db.BomLines.SingleOrDefaultAsync(b => b.Id == id && b.ValidTo == null) ?? throw new NotFoundException();
 
     internal static async Task<byte[]> ReadFile(HttpRequest request, int most, string tooBig)
     {
