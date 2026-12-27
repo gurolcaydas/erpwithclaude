@@ -32,6 +32,38 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 
 [See all screens](docs/screenshots.md)
 
+## New in 0.1.0
+
+**Your own data**
+- Load departments, suppliers, parts, bills of materials, prices and stock from [one Excel file](docs/screenshots.md#excel-import), with a template to download
+- Start without the sample data, and follow the guide in [English](docs/migrate.md) or [Turkish](docs/veri-tasima.md)
+
+**Stock and purchasing**
+- [Several warehouses with shelves](docs/screenshots.md#stock-places), transfers and stock counts
+- Orders shipped in parts, with an invoice for each delivery
+- [Purchase requests](docs/screenshots.md#purchase-requests) with offers from several suppliers and approval limits by amount
+- A [sales forecast](docs/screenshots.md#sales-forecast) that buys parts with a long lead time before orders arrive
+
+**Production**
+- A [schedule](docs/screenshots.md#schedule): drag jobs to another day or line and see which orders become late
+- [Subcontracting (fason)](docs/screenshots.md#subcontracting): what is still out, what came back, and its cost in the job
+- [BOM versions](docs/screenshots.md#bom-versions) with dates and what changed
+
+**Costs**
+- [Cost simulation](docs/screenshots.md#cost-simulation) for a new exchange rate, price or supplier
+- [Departments as cost centres](docs/screenshots.md#costs) (production, support, management), each with an hourly overhead rate
+- Planned against actual job cost, with the reasons for the difference
+- Net profit by product, customer and order
+
+**First page**
+- A [dashboard](docs/screenshots.md#dashboard) that fits your role
+
+| Schedule | Cost simulation | Net profit |
+|---|---|---|
+| [![Schedule](docs/images/schedule.png)](docs/screenshots.md#schedule) | [![Cost simulation](docs/images/cost-simulation.png)](docs/screenshots.md#cost-simulation) | [![Net profit](docs/images/costs-profit.png)](docs/screenshots.md#costs) |
+
+The full list is in [Changes](CHANGELOG.md).
+
 ## Start it
 
 1. Install [Docker Desktop](https://docs.docker.com/get-started/get-docker/) and **open it once**.
