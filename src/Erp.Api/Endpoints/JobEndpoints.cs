@@ -28,14 +28,7 @@ public static class JobEndpoints
         {
             var data = await planning.Load();
             var number = $"WO-{await db.NextNumber("job_no")}";
-            var job = new Job { Number = number, ItemId = r.ItemId, CreatedBy = user.DisplayName() };
-            foreach (var s in await db.RoutingSteps.Where(s => s.ItemId == r.ItemId).ToListAsync())
-                job.Steps.Add(new JobStep
-                {
-                    Sequence = s.Sequence, Name = s.Name, NameEn = s.NameEn, WorkCenterId = s.WorkCenterId, SetupHours = s.SetupHours, RunHoursPerUnit = s.RunHoursPerUnit,
-                    SubcontractPriceTry = s.SubcontractPriceTry, SubcontractDays = s.SubcontractDays, SupplierId = s.SupplierId,
-                });
-            job.BomVersionId = await boms.ForJob(r.ItemId, r.BomVersionId, r.Start);
+            var job = await Draft(r.ItemId, r.BomVersionId, r.Start, number, db, boms, user);
             Schedule(job, data, planning.Today, r.Quantity, r.Start, r.MadeFor, r.Lines, await boms.Of(job));
             db.Add(job);
             await db.SaveChangesAsync();
@@ -128,19 +121,51 @@ public static class JobEndpoints
         app.MapGet("/jobs/{id:int}/document.{format}", async (int id, string format, string? lang, DocumentBuilder documents) => SupplyEndpoints.File(await documents.JobCard(id, lang), format));
     }
 
+    /// <summary>A job with the steps of its product, not saved yet.</summary>
+    public static async Task<Job> Draft(int itemId, int? bomVersionId, DateOnly start, string number, ErpDb db, BomService boms, ClaimsPrincipal user)
+    {
+        var job = new Job { Number = number, ItemId = itemId, CreatedBy = user.DisplayName() };
+        foreach (var s in await db.RoutingSteps.Where(s => s.ItemId == itemId).ToListAsync())
+            job.Steps.Add(new JobStep
+            {
+                Sequence = s.Sequence, Name = s.Name, NameEn = s.NameEn, WorkCenterId = s.WorkCenterId, SetupHours = s.SetupHours, RunHoursPerUnit = s.RunHoursPerUnit,
+                SubcontractPriceTry = s.SubcontractPriceTry, SubcontractDays = s.SubcontractDays, SupplierId = s.SupplierId,
+            });
+        job.BomVersionId = await boms.ForJob(itemId, bomVersionId, start);
+        return job;
+    }
+
     /// <summary>The planner knows when the job can really start and end and which lines are free, so ask it with the job included.</summary>
     private static void Schedule(Job job, PlanningData data, DateOnly today, decimal quantity, DateOnly from, string madeFor, Dictionary<int, int>? lines, BomVersion? version)
     {
         var item = data.Items.SingleOrDefault(i => i.Id == job.ItemId);
         if (item?.Type != ItemType.Make || quantity <= 0 || item.WholeUnits && quantity % 1 != 0) throw new RuleException("job_invalid");
-        var centerOf = data.WorkCenters.SelectMany(w => w.Lines.Select(l => (Line: l.Id, Center: w.Id))).ToDictionary(x => x.Line, x => x.Center);
-        if (lines is not null && lines.Any(l => centerOf.GetValueOrDefault(l.Value) != l.Key)) throw new RuleException("line_invalid");
-        var steps = job.Steps.OrderBy(s => s.Sequence).Select(s => new RoutingStep(job.ItemId, s.Sequence, s.Name, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, s.SubcontractPriceTry, s.SubcontractDays)).ToList();
-        var planned = Planner.Run(data with { Jobs = [.. data.Jobs, new OpenJob(-1, job.Number, job.ItemId, quantity, from < today ? today : from, lines, steps, false, version?.Lines.Select(l => BomService.Line(l, job.ItemId, DateOnly.MinValue, null)).ToList())] }, today).Jobs.Single(j => j.OpenJobId == -1);
+        CheckLines(data, lines);
+        var planned = Planner.Run(data with { Jobs = [.. data.Jobs, Open(job, -1, quantity, from < today ? today : from, madeFor, lines, version)] }, today).Jobs.Single(j => j.OpenJobId == -1);
         (job.Quantity, job.PlannedStart, job.PlannedFinish, job.MadeFor) = (quantity, planned.Start, planned.Finish, madeFor.Trim());
+        PutOnLines(job, planned, data);
+    }
+
+    /// <summary>A new job as the planner sees it, before it is saved.</summary>
+    public static OpenJob Open(Job job, int id, decimal quantity, DateOnly start, string madeFor, IReadOnlyDictionary<int, int>? lines, BomVersion? version) => new(id, job.Number, job.ItemId, quantity, start, lines,
+        job.Steps.OrderBy(s => s.Sequence).Select(s => new RoutingStep(job.ItemId, s.Sequence, s.Name, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, s.SubcontractPriceTry, s.SubcontractDays)).ToList(), false,
+        version?.Lines.OrderBy(l => l.Id).Select(l => BomService.Line(l, job.ItemId, DateOnly.MinValue, null)).ToList(), job.Rank, PlanningService.Orders(madeFor));
+
+    private static Dictionary<int, int> CenterOf(PlanningData data) => data.WorkCenters.SelectMany(w => w.Lines.Select(l => (Line: l.Id, Center: w.Id))).ToDictionary(x => x.Line, x => x.Center);
+
+    public static void CheckLines(PlanningData data, IReadOnlyDictionary<int, int>? lines)
+    {
+        var centerOf = CenterOf(data);
+        if (lines is not null && lines.Any(l => centerOf.GetValueOrDefault(l.Value) != l.Key)) throw new RuleException("line_invalid");
+    }
+
+    /// <summary>Writes the lines of the plan on the steps that are still to be done.</summary>
+    public static void PutOnLines(Job job, PlannedJob planned, PlanningData data)
+    {
+        var centerOf = CenterOf(data);
         var chosen = new Dictionary<int, int>();
         foreach (var line in planned.Stages.Select(s => s.LineId).OfType<int>()) chosen[centerOf[line]] = line;
-        foreach (var s in job.Steps) s.LineId = s.WorkCenterId is { } center && chosen.TryGetValue(center, out var line) ? line : null;
+        foreach (var s in job.Steps.Where(s => s.DoneOn is null)) s.LineId = s.WorkCenterId is { } center && chosen.TryGetValue(center, out var line) ? line : null;
     }
 
     private static async Task Finish(int id, int? stepId, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, BomService boms, ClaimsPrincipal user)

@@ -275,4 +275,7 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
 
     /// <summary>Lets one stock change happen at a time, so two people cannot use the same parts. Held until the transaction ends.</summary>
     public Task LockStock() => Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(1)");
+
+    /// <summary>Only one person at a time saves the production schedule.</summary>
+    public Task LockSchedule() => Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(4)");
 }

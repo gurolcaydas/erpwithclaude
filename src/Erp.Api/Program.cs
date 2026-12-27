@@ -66,6 +66,7 @@ api.MapAuth();
 api.MapDashboard();
 api.MapProducts();
 api.MapPlan();
+api.MapSchedule();
 api.MapOrders();
 api.MapQuotes();
 api.MapSimulation();

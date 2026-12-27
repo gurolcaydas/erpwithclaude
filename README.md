@@ -16,7 +16,7 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 | Sales | Quotes that become orders, prices per customer, currency and quantity, cancellation charges |
 | Cost simulation | What a new exchange rate, supplier, material price, freight or labour cost does to cost and margin, before you quote |
 | Planning | Products made of sub-parts at any depth. Materials are ordered as late as possible, and a late shipment shows which orders it moves |
-| Production | Jobs that pass from line to paint shop to packaging, shifts per line, a calendar of busy and free weeks, work sent to subcontractors, BOM versions, machine maintenance |
+| Production | Jobs that pass from line to paint shop to packaging, shifts per line, a schedule where you drag jobs and see which orders become late, a calendar of busy and free weeks, work sent to subcontractors, BOM versions, machine maintenance |
 | Supply | Several suppliers per part with dated price lists, lead times, sea and air freight, customs duty and fees, purchase orders as PDF or Word, offers from several suppliers with approval limits, a sales forecast for parts that take long |
 | Stock | Warehouses and shelves, transfers, stock counts, orders shipped in parts |
 | Quality | Checks, batch and serial numbers, customer returns, barcode labels and scanning |

@@ -96,10 +96,12 @@ public sealed record OpenShipment(int Id, string Reference, int ItemId, decimal 
 /// <param name="Lines">The line chosen for a work centre. The plan chooses where nothing is given.</param>
 /// <param name="StepsLeft">The sub-jobs not finished yet. Null means all steps of the product.</param>
 /// <param name="PartsTaken">The parts have left the stock already.</param>
+/// <param name="Rank">Jobs that start on the same day are planned in this order, lowest first.</param>
+/// <param name="MadeFor">The orders it was released for. Other orders only get what these leave over.</param>
 /// <param name="Components">The parts of the BOM version the job was released with. Null means the one valid when it starts.</param>
 public sealed record OpenJob(int Id, string Reference, int ItemId, decimal Quantity, DateOnly PlannedStart,
     IReadOnlyDictionary<int, int>? Lines = null, IReadOnlyList<RoutingStep>? StepsLeft = null, bool PartsTaken = false,
-    IReadOnlyList<BomLine>? Components = null);
+    IReadOnlyList<BomLine>? Components = null, int Rank = 0, IReadOnlyList<string>? MadeFor = null);
 
 /// <param name="DeliveryDays">Calendar days from our door to the customer. The dates are arrival dates.</param>
 public sealed record OrderDemand(

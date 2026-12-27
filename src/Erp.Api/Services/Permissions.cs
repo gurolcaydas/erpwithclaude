@@ -9,7 +9,7 @@ public enum Permission
     EditProducts, CreateOrders, DeliverOrders, CreateJobs, ReportJobs, CreatePurchases, UpdateShipments,
     ReceiveGoods, EditCalendar, ViewPurchasePrices, ViewCosts, ViewPay, ManageUsers,
     ManageCustomers, ManageSuppliers, ManageRates, ManageCompany, CreateInvoices, AdjustStock, ViewLog, ManageMoney, InspectGoods, ReceiveReturns, ManageSalesPrices, ManageMaintenance, ManageCrm, ManageAccounting, ImportData,
-    MoveStock, ManageSubcontracting, RequestPurchases, ManageForecast,
+    MoveStock, ManageSubcontracting, RequestPurchases, ManageForecast, ScheduleJobs,
 }
 
 /// <summary>What each role may do. Everyone who is signed in can see the plan, stock and jobs.</summary>
@@ -18,8 +18,8 @@ public static class Permissions
     public static readonly IReadOnlyDictionary<Role, IReadOnlySet<Permission>> ByRole = new Dictionary<Role, IReadOnlySet<Permission>>
     {
         [Role.Admin] = Enum.GetValues<Permission>().ToHashSet(),
-        [Role.Planning] = Set(Permission.EditProducts, Permission.EditCalendar, Permission.ViewPurchasePrices, Permission.ViewCosts, Permission.ManageSuppliers, Permission.RequestPurchases, Permission.ManageForecast),
-        [Role.Production] = Set(Permission.CreateJobs, Permission.ReportJobs, Permission.EditCalendar, Permission.ManageMaintenance, Permission.ManageSubcontracting, Permission.RequestPurchases),
+        [Role.Planning] = Set(Permission.EditProducts, Permission.EditCalendar, Permission.ViewPurchasePrices, Permission.ViewCosts, Permission.ManageSuppliers, Permission.RequestPurchases, Permission.ManageForecast, Permission.ScheduleJobs),
+        [Role.Production] = Set(Permission.ScheduleJobs, Permission.CreateJobs, Permission.ReportJobs, Permission.EditCalendar, Permission.ManageMaintenance, Permission.ManageSubcontracting, Permission.RequestPurchases),
         [Role.SupplyChain] = Set(Permission.CreatePurchases, Permission.UpdateShipments, Permission.ReceiveGoods, Permission.ViewPurchasePrices, Permission.ManageSuppliers, Permission.ManageSubcontracting, Permission.RequestPurchases),
         [Role.Sales] = Set(Permission.CreateOrders, Permission.ViewCosts, Permission.ManageCustomers, Permission.ReceiveReturns, Permission.ManageSalesPrices, Permission.ManageCrm, Permission.ManageForecast),
         [Role.Warehouse] = Set(Permission.ReceiveGoods, Permission.DeliverOrders, Permission.AdjustStock, Permission.ReceiveReturns, Permission.MoveStock, Permission.RequestPurchases),
