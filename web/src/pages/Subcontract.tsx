@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
 import { LotPicker } from '../scan'
-import type { Lot, ReadyStep, Subcontract } from '../types'
+import type { BomNode, Lot, ReadyStep, Subcontract } from '../types'
 import { addDays, Confirm, Dialog, Fields, Form, ItemName, Loading, RecordForm, Table } from '../ui'
 
 export function SubcontractPage() {
@@ -55,8 +55,8 @@ function Send({ step, onClose, onDone }: { step: ReadyStep; onClose: () => void;
   const [v, set] = useState({ supplierId: step.supplierId ?? 0, quantity: step.quantity, unitPrice: step.unitPrice ?? 0, currency: 'TRY', dueOn: addDays(meta.today, step.subcontractDays), note: '' })
   const [lots, setLots] = useState<Lot[]>([])
   // The parts leave the stock now when nobody has worked on the job yet.
-  const { data: tree } = useData<{ tree: { children: { itemId: number }[] } }>(step.takesParts ? `/items/${step.itemId}/bom` : null)
-  const tracked = (tree?.tree.children ?? []).map(c => c.itemId).filter(id => items.get(id)?.tracking !== 'None')
+  const { data: tree } = useData<{ tree: BomNode }>(step.takesParts ? `/items/${step.itemId}/bom${step.bomVersionId ? `?versionId=${step.bomVersionId}` : ''}` : null)
+  const tracked = (tree?.tree.components ?? []).map(c => c.itemId).filter(id => items.get(id)?.tracking !== 'None')
   return (
     <Dialog title={t('subcontract.sendOf', { n: step.number })} onClose={onClose}>
       <p>{num(step.quantity)} × {named(items.get(step.itemId))}: {named({ name: step.step, nameEn: step.stepEn })}</p>

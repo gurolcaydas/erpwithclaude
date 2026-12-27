@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the ERP on this computer:  sh start.sh | sh start.sh stop | sh start.sh reset
+# Runs the ERP on this computer:  sh start.sh | sh start.sh stop | sh start.sh reset | sh start.sh empty
 set -eu
 cd "$(dirname "$0")"
 
@@ -7,8 +7,8 @@ say() { printf '%s\n' "$*"; }
 fail() { printf '\n%s\n' "$*" >&2; exit 1; }
 
 case "${1:-start}" in
-  start|stop|reset) ;;
-  *) fail "Use: sh start.sh, sh start.sh stop or sh start.sh reset" ;;
+  start|stop|reset|empty) ;;
+  *) fail "Use: sh start.sh, sh start.sh stop, sh start.sh reset or sh start.sh empty" ;;
 esac
 
 # Docker Desktop keeps its commands inside the app. A Terminal opened before the installation does not know them yet.
@@ -38,18 +38,27 @@ docker compose version >/dev/null 2>&1 || fail "This Docker has no 'docker compo
 
 [ -f .env ] || cp .env.example .env
 
+delete_all() {
+  printf 'This deletes everything entered in the ERP on this computer. Type yes to go on: '
+  read -r answer || answer=
+  [ "$answer" = yes ] || fail "Nothing was deleted."
+  docker compose down -v
+  { grep -v '^START_WITH=' .env || true; echo "START_WITH=$1"; } > .env.new
+  mv .env.new .env
+}
+
 case "${1:-start}" in
   stop)
     docker compose stop
     say "Stopped. Your data is kept. Start again with: sh start.sh"
     exit ;;
   reset)
-    printf 'This deletes everything entered in the ERP on this computer. Type yes to go on: '
-    read -r answer || answer=
-    [ "$answer" = yes ] || fail "Nothing was deleted."
-    docker compose down -v
+    delete_all sample
     say "Deleted. The next start loads fresh sample data."
     exit ;;
+  empty)
+    delete_all empty
+    say "Deleted. Starting without sample data." ;;
 esac
 
 setting() { sed -n "s/^$1=//p" .env | tail -n 1 | tr -d '\r'; }

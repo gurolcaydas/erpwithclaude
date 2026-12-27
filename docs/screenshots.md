@@ -196,6 +196,12 @@ Who changed what, and when.
 
 ![Log](images/log.png)
 
+### Excel import
+
+Every problem with its row and column. Nothing is saved until the file is in order.
+
+![Excel import](images/excel-import.png)
+
 ## Turkish
 
 ### Müşteri siparişleri

@@ -3,6 +3,7 @@ import { call, useData } from '../api'
 import { useApp, type Text } from '../app'
 import { allTerms, type Customer, type Department, type Employee, type Line, type Route, type Shift, type Supplier, type WorkCenter } from '../types'
 import { SalesPrices } from '../prices'
+import { Import } from './Import'
 import { Loading, RecordForm, Table, useAction, type FieldSpec } from '../ui'
 
 const tabs: { key: string; label: Text; needs: string[]; page: () => React.ReactNode }[] = [
@@ -15,6 +16,7 @@ const tabs: { key: string; label: Text; needs: string[]; page: () => React.React
   { key: 'employees', label: 'records.employees', needs: ['ViewPay'], page: Employees },
   { key: 'rates', label: 'records.rates', needs: ['ManageRates'], page: Rates },
   { key: 'company', label: 'records.company', needs: ['ManageCompany'], page: Company },
+  { key: 'import', label: 'import.title', needs: ['ImportData'], page: Import },
 ]
 
 export function RecordsPage() {

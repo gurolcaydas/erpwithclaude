@@ -172,7 +172,7 @@ export interface Subcontract {
   id: Id; number: string; jobStepId: Id; jobId: Id; job: string; itemId: Id; step: string; stepEn: string; supplierId: Id; supplierName: string; quantity: number; goodQuantity: number; scrapQuantity: number; out: number
   unitPrice: number | null; currency: string; sentOn: string; dueOn: string; closedOn: string | null; cancelledOn: string | null; note: string; createdBy: string; receipts: { date: string; good: number; scrap: number; receivedBy: string }[]
 }
-export interface ReadyStep { jobStepId: Id; id: Id; number: string; itemId: Id; step: string; stepEn: string; supplierId: Id | null; unitPrice: number | null; subcontractDays: number; plannedStart: string; quantity: number; takesParts: boolean }
+export interface ReadyStep { jobStepId: Id; id: Id; number: string; itemId: Id; step: string; stepEn: string; supplierId: Id | null; unitPrice: number | null; subcontractDays: number; plannedStart: string; quantity: number; takesParts: boolean; bomVersionId: Id | null }
 export interface Offer {
   id: Id; supplierId: Id; supplierName: string; routeId: Id; mode: Mode; terms: Terms; currency: string; leadTimeDays: number; validUntil: string | null; expired: boolean; note: string; total: number | null
   cost: { goodsTry: number; landedTry: number; arrival: string; unlisted: Id[] } | null; lines: { itemId: Id; quantity: number; unitPrice: number | null }[]

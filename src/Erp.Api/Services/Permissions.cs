@@ -8,7 +8,7 @@ public enum Permission
 {
     EditProducts, CreateOrders, DeliverOrders, CreateJobs, ReportJobs, CreatePurchases, UpdateShipments,
     ReceiveGoods, EditCalendar, ViewPurchasePrices, ViewCosts, ViewPay, ManageUsers,
-    ManageCustomers, ManageSuppliers, ManageRates, ManageCompany, CreateInvoices, AdjustStock, ViewLog, ManageMoney, InspectGoods, ReceiveReturns, ManageSalesPrices, ManageMaintenance, ManageCrm, ManageAccounting,
+    ManageCustomers, ManageSuppliers, ManageRates, ManageCompany, CreateInvoices, AdjustStock, ViewLog, ManageMoney, InspectGoods, ReceiveReturns, ManageSalesPrices, ManageMaintenance, ManageCrm, ManageAccounting, ImportData,
     MoveStock, ManageSubcontracting, RequestPurchases, ManageForecast,
 }
 

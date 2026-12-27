@@ -63,7 +63,7 @@ public class ErpServer : WebApplicationFactory<Program>
     }
 }
 
-public class ApiTests(ErpServer server) : IClassFixture<ErpServer>
+public partial class ApiTests(ErpServer server) : IClassFixture<ErpServer>
 {
     private static async Task<JsonElement> Get(HttpClient c, string path) => await c.GetFromJsonAsync<JsonElement>("/api" + path);
 

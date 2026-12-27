@@ -37,7 +37,7 @@ public static class SubcontractEndpoints
                 Ready = next.Select(x => new
                 {
                     JobStepId = x.Step!.Id, x.Job.Id, x.Job.Number, x.Job.ItemId, Step = x.Step.Name, StepEn = x.Step.NameEn, x.Step.SupplierId, UnitPrice = prices ? x.Step.SubcontractPriceTry : (decimal?)null, x.Step.SubcontractDays, x.Job.PlannedStart,
-                    Quantity = Pieces(x.Job) - sent.GetValueOrDefault(x.Step.Id), TakesParts = !x.Job.PartsTaken,
+                    Quantity = Pieces(x.Job) - sent.GetValueOrDefault(x.Step.Id), TakesParts = !x.Job.PartsTaken, x.Job.BomVersionId,
                 }).Where(x => x.Quantity > 0).OrderBy(x => x.PlannedStart),
             };
         });

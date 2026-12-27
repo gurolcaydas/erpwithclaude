@@ -75,9 +75,7 @@ public static class ProductEndpoints
         app.MapPut("/items/{id:int}", async (int id, NewItem r, ErpDb db) =>
         {
             var item = await db.Items.FindAsync(id) ?? throw new NotFoundException();
-            // Stock, prices and BOMs are written in this unit, so changing it would change what they mean.
-            if (item.StockUnit != r.StockUnit.Trim() && (await db.StockMovements.AnyAsync(m => m.ItemId == id) || await db.BomLines.AnyAsync(b => b.ComponentId == id))) throw new RuleException("unit_in_use");
-            if (item.Type != r.Type && (await db.BomVersions.AnyAsync(b => b.ItemId == id) || await db.SupplierParts.AnyAsync(p => p.ItemId == id) || await db.Jobs.AnyAsync(j => j.ItemId == id))) throw new RuleException("type_in_use");
+            await CheckInUse(item, r, db);
             await FillItem(item, r, db);
             await db.SaveChangesAsync();
         }).Requires(Permission.EditProducts);
@@ -139,14 +137,7 @@ public static class ProductEndpoints
         app.MapPut("/items/{id:int}/picture", async (int id, HttpRequest request, ErpDb db) =>
         {
             if (!await db.Items.AnyAsync(i => i.Id == id)) throw new NotFoundException();
-            using var buffer = new MemoryStream();
-            var chunk = new byte[81920];
-            for (int n; (n = await request.Body.ReadAsync(chunk)) > 0;)
-            {
-                buffer.Write(chunk, 0, n);
-                if (buffer.Length > MaxPictureBytes) throw new RuleException("picture_too_big");
-            }
-            var content = buffer.ToArray();
+            var content = await ReadFile(request, MaxPictureBytes, "picture_too_big");
             var type = PictureType(content) ?? throw new RuleException("picture_type");
             var picture = await db.Pictures.FindAsync(id);
             if (picture is null) db.Add(new ItemPicture { ItemId = id, Content = content, ContentType = type });
@@ -366,7 +357,14 @@ public static class ProductEndpoints
         }).Requires(Permission.ViewPurchasePrices);
     }
 
-    private static async Task FillItem(ItemRow i, NewItem r, ErpDb db)
+    internal static async Task CheckInUse(ItemRow item, NewItem r, ErpDb db)
+    {
+        // Stock, prices and BOMs are written in this unit, so changing it would change what they mean.
+        if (item.StockUnit != r.StockUnit.Trim() && (await db.StockMovements.AnyAsync(m => m.ItemId == item.Id) || await db.BomLines.AnyAsync(b => b.ComponentId == item.Id))) throw new RuleException("unit_in_use");
+        if (item.Type != r.Type && (await db.BomVersions.AnyAsync(b => b.ItemId == item.Id) || await db.SupplierParts.AnyAsync(p => p.ItemId == item.Id) || await db.Jobs.AnyAsync(j => j.ItemId == item.Id))) throw new RuleException("type_in_use");
+    }
+
+    internal static async Task FillItem(ItemRow i, NewItem r, ErpDb db)
     {
         var code = r.Code.Trim().ToUpperInvariant();
         var unit = r.StockUnit.Trim();
@@ -401,15 +399,27 @@ public static class ProductEndpoints
         await tx.CommitAsync();
     }
 
-    private static void CheckLine(decimal quantity, decimal scrap)
+    internal static void CheckLine(decimal quantity, decimal scrap)
     {
         if (quantity <= 0 || scrap is < 0 or > 100) throw new RuleException("bom_line_invalid");
     }
 
-    private static async Task CheckPrice(ErpDb db, decimal minQuantity, decimal price, string currency)
+    internal static async Task CheckPrice(ErpDb db, decimal minQuantity, decimal price, string currency)
     {
         if (minQuantity < 0 || price <= 0) throw new RuleException("price_invalid");
         if (currency != "TRY" && !await db.ExchangeRates.AnyAsync(r => r.Currency == currency)) throw new RuleException("currency_unknown");
+    }
+
+    internal static async Task<byte[]> ReadFile(HttpRequest request, int most, string tooBig)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        for (int n; (n = await request.Body.ReadAsync(chunk)) > 0;)
+        {
+            buffer.Write(chunk, 0, n);
+            if (buffer.Length > most) throw new RuleException(tooBig);
+        }
+        return buffer.ToArray();
     }
 
     /// <summary>Decided from the content, not from what the browser claims.</summary>
