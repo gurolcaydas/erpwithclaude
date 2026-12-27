@@ -14,12 +14,14 @@ export interface Supplier { id: Id; code: string; name: string; city: string; co
 export interface CustomerRef { id: Id; code: string; name: string; country: string; countryCode: string; active: boolean; paymentDays: number; currency: string }
 /** Without a customer it is the general list. */
 export interface SalesPrice { id: Id; itemId: Id; customerId: Id | null; customer: string | null; minQuantity: number; price: number; currency: string; validFrom: string; validTo: string | null }
-export interface Meta { today: string; departments: Department[]; workCenters: WorkCenter[]; employees: Employee[]; suppliers: Supplier[]; customers: CustomerRef[]; shifts: Shift[]; units: string[]; currencies: string[]; rates: Record<string, number>; company: string }
+export interface Place { id: Id; code: string; active: boolean }
+export interface Warehouse { id: Id; code: string; name: string; nameEn: string; active: boolean; places: Place[] }
+export interface Meta { warehouses: Warehouse[]; today: string; departments: Department[]; workCenters: WorkCenter[]; employees: Employee[]; suppliers: Supplier[]; customers: CustomerRef[]; shifts: Shift[]; units: string[]; currencies: string[]; rates: Record<string, number>; company: string }
 export interface Item {
   id: Id; code: string; name: string; nameEn: string; type: 'Make' | 'Buy'; departmentId: Id | null; stockUnit: string; wholeUnits: boolean
   purchaseUnit: string; purchaseToStock: number; safetyStock: number; hasPicture: boolean; onHand: number
   weightKg: number; inboundDays: number; jobLotSize: number; vatPct: number; customsCode: string; active: boolean
-  tracking: 'None' | 'Lot' | 'Serial'; inspect: boolean; barcode: string; onHold: number
+  tracking: 'None' | 'Lot' | 'Serial'; inspect: boolean; barcode: string; onHold: number; homePlaceId: Id | null
 }
 
 export interface Cost { material: number; freight: number; duty: number; fees: number; labour: number; machine: number; subcontract: number; overhead: number; total: number }
@@ -50,12 +52,17 @@ export interface PriceTier { id: Id; minQuantity: number; price: number; currenc
 export interface SupplierPart { id: Id; supplierId: Id; supplierItemCode: string; leadTimeDays: number; minOrderQty: number; lotSize: number; dutyPct: number; importVatPct: number; preferred: boolean; preferredRouteId: Id; prices: PriceTier[] | null }
 export interface Card {
   checks: QualityCheck[]
-  movements: { lot: string | null; quantity: number; reason: string; reference: string; createdBy: string; at: string }[]
+  places: { placeId: Id; quantity: number; lots: number }[]
+  movements: { placeId: Id; lot: string | null; quantity: number; reason: string; reference: string; createdBy: string; at: string }[]
   steps: Step[]
   usedIn: { parentId: Id; quantity: number }[]
   suppliers: SupplierPart[]
 }
-export interface Step { id: Id; sequence: number; name: string; nameEn: string; workCenterId: Id | null; setupHours: number; runHoursPerUnit: number; subcontractPriceTry: number | null; subcontractDays: number }
+export interface Step { id: Id; sequence: number; name: string; nameEn: string; workCenterId: Id | null; setupHours: number; runHoursPerUnit: number; subcontractPriceTry: number | null; subcontractDays: number; supplierId: Id | null }
+export interface BomVersion {
+  id: Id; number: number; validFrom: string; lastDay: string | null; note: string; createdBy: string; createdAt: string; current: boolean; canChange: boolean; jobs: { number: string; status: string; quantity: number; plannedStart: string }[]
+  changes: { componentId: Id; oldQuantity: number | null; newQuantity: number | null; oldScrap: number | null; newScrap: number | null }[]
+}
 export interface Option {
   supplierPartId: Id; routeId: Id; supplierCode: string; supplierName: string; mode: Mode; terms: Terms; totalDays: number; orderQuantity: number
   arrivalIfOrderedToday: string; onTime: boolean; landed: { unitPrice: number; currency: string; cost: Cost; importVat: number } | null; unitCostTry: number | null; problem: string | null; inPlan: boolean
@@ -70,14 +77,15 @@ export interface Purchase {
 }
 export interface Job {
   id: Id; number: string; itemId: Id; departmentId: Id; quantity: number; plannedStart: string; plannedFinish: string; madeFor: string
-  status: 'Released' | 'Completed' | 'Cancelled'; completedQuantity: number; completedOn: string | null; hours: number; partsTaken: boolean
-  steps: { id: Id; sequence: number; name: string; nameEn: string; workCenterId: Id | null; lineId: Id | null; goodQuantity: number | null; doneOn: string | null; doneBy: string }[]
+  status: 'Released' | 'Completed' | 'Cancelled'; completedQuantity: number; completedOn: string | null; hours: number; partsTaken: boolean; bomVersionId: Id | null; bomVersion: number | null
+  steps: { id: Id; sequence: number; name: string; nameEn: string; workCenterId: Id | null; lineId: Id | null; supplierId: Id | null; goodQuantity: number | null; doneOn: string | null; doneBy: string }[]
 }
 export interface JobCostSide { material: number; labour: number; machine: number; subcontract: number; overhead: number; hours: number; total: number; employees: { employeeId: Id; hours: number; costTry: number }[] }
 
 export interface Charge { code: string; name: string; quantity: number; unit: string; unitPrice: number; vatPct: number }
 export interface Order {
-  id: Id; number: string; customerId: Id; customer: string; country: string; itemId: Id; quantity: number; orderDate: string; requestedDate: string; promisedDate: string; deliveredOn: string | null; cancelledOn: string | null
+  id: Id; number: string; customerId: Id; customer: string; country: string; itemId: Id; quantity: number; orderDate: string; requestedDate: string; promisedDate: string; deliveredQuantity: number; deliveredOn: string | null; cancelledOn: string | null
+  deliveries: { number: string; quantity: number; issuedAt: string }[]
   terms: Terms; unitPrice: number | null; currency: string; deliveryDays: number; penaltyPctPerDay: number; penaltyCapPct: number; originCharges: number; freight: number; insurance: number; importDutyPct: number; importFees: number
   quote: string | null; cancellations: { id: Id; date: string; quantity: number; reason: string; createdBy: string; charges: Charge[] | null; invoiced: boolean }[]
 }
@@ -92,11 +100,11 @@ export interface Quote extends QuoteBody { id: Id; number: string; customer: str
 export type DocumentStatus = 'Ready' | 'Sending' | 'Sent' | 'Accepted' | 'Rejected' | 'Failed' | 'Cancelled'
 export interface EDocuments {
   connected: boolean
-  toInvoice: { orderId: Id; cancellationId: Id | null; number: string; customer: string; countryCode: string; paymentDays: number; date: string; currency: string; net: number; lastDay: string; late: boolean }[] | null
+  toInvoice: { orderId: Id; cancellationId: Id | null; despatchId: Id | null; despatch: string | null; number: string; customer: string; countryCode: string; paymentDays: number; date: string; currency: string; net: number; lastDay: string; late: boolean }[] | null
   invoices: { id: Id; number: string; kind: string; order: string; customer: string; issuedAt: string; currency: string; net: number; vat: number; total: number; dueDate: string | null; status: DocumentStatus; statusNote: string; forCancellation: boolean }[] | null
-  despatches: { id: Id; number: string; order: string; customer: string; issuedAt: string; leavesAt: string; plate: string; carrierName: string; status: DocumentStatus; statusNote: string; invoiced: boolean }[]
+  despatches: { id: Id; number: string; order: string; customer: string; issuedAt: string; leavesAt: string; plate: string; carrierName: string; status: DocumentStatus; statusNote: string; invoiced: boolean; itemId: Id; quantity: number; orderQuantity: number }[]
 }
-export interface BillBody { number: string; customerId: Id | null; supplierId: Id | null; purchaseOrderId: Id | null; date: string; dueDate: string; currency: string; net: number; vat: number; note: string }
+export interface BillBody { number: string; customerId: Id | null; supplierId: Id | null; purchaseOrderId: Id | null; subcontractId: Id | null; date: string; dueDate: string; currency: string; net: number; vat: number; note: string }
 export interface MoneyDocument extends BillBody { kind: 'Invoice' | 'Bill'; id: Id; total: number; open: number; daysLate: number; order: string }
 export interface Payment {
   id: Id; number: string; incoming: boolean; customerId: Id | null; supplierId: Id | null; party: string; date: string; amount: number; currency: string; method: string; reference: string; note: string; createdBy: string
@@ -107,7 +115,7 @@ export interface MoneyState {
   customers: MoneySide; suppliers: MoneySide; documents: MoneyDocument[]; payments: Payment[]; rates: Record<string, number>; missingRates: string[]
   accounts: { customerId: Id | null; supplierId: Id | null; currency: string; balance: number; open: number; overdue: number; advance: number; longestLate: number }[]
   forecast: { weekStart: string; in: number; out: number }[]
-  toBill: { purchaseOrderId: Id; number: string; supplierId: Id; supplier: string; paymentDays: number; currency: string; net: number }[]
+  toBill: { purchaseOrderId: Id | null; subcontractId: Id | null; number: string; supplierId: Id; supplier: string; paymentDays: number; currency: string; net: number }[]
 }
 export interface Lot { id: Id; number: string; supplierNumber: string; itemId: Id; source: string; createdOn: string; onHand: number; onHold: boolean }
 export interface QualityCheck { id: Id; sequence: number; name: string; nameEn: string; unit: string; min: number | null; max: number | null }
@@ -121,7 +129,7 @@ export interface CustomerReturn {
   check: { number: string; doneOn: string | null; rejected: number; note: string } | null; credit: { number: string; amount: number; currency: string } | null; invoice: { number: string; currency: string; share: number } | null
 }
 export interface TraceNode { lotId: Id | null; number: string; supplierNumber: string; itemId: Id | null; source: string; party: string; date: string | null; quantity: number | null; next: TraceNode[] }
-export interface Found { kind: 'lot' | 'item' | 'job' | 'shipment' | 'order' | 'inspection'; id: Id; number: string; itemId: Id; quantity: number; open?: boolean }
+export interface Found { kind: 'lot' | 'item' | 'job' | 'shipment' | 'order' | 'inspection' | 'subcontract'; id: Id; number: string; itemId: Id; quantity: number; open?: boolean }
 export interface Machine { id: Id; code: string; name: string; nameEn: string; lineId: Id; maker: string; serialNumber: string; active: boolean }
 export interface MaintenancePlan { id: Id; machineId: Id; name: string; nameEn: string; everyDays: number; everyHours: number; hours: number; firstDue: string; lastDone: string | null; active: boolean; runHours: number; nextDue: string | null }
 export interface MaintenanceJob {
@@ -155,3 +163,24 @@ export interface AccountingState {
 export interface Closing { month: string; end: string; entries: { kind: string; date: string; lines: Posting[] }[]; missingCosts: string[]; unbilled: string[]; noWages: boolean; blocked: string | null }
 export interface JournalEntry { id: Id; number: string; date: string; documentDate: string; kind: string; text: string; createdBy: string; canReverse: boolean; lines: (Omit<Posting, 'account'> & { accountId: Id })[] }
 export interface Balance { accountId: Id; opening: number; debit: number; credit: number }
+export interface StockSpot { itemId: Id; placeId: Id; lotId: Id | null; lot: string | null; quantity: number }
+export interface Transfer { number: string; itemId: Id; at: string; by: string; quantity: number; from: Id; to: Id }
+export interface CountHead { id: Id; number: string; warehouseId: Id; startedOn: string; finishedOn: string | null; cancelledOn: string | null; createdBy: string; finishedBy: string }
+export interface CountSummary extends CountHead { lines: number; counted: number; different: number }
+export interface CountSheet extends CountHead { lines: { id: Id; itemId: Id; placeId: Id; place: string; lotId: Id | null; lot: string | null; expected: number; counted: number | null; countedBy: string }[] }
+export interface Subcontract {
+  id: Id; number: string; jobStepId: Id; jobId: Id; job: string; itemId: Id; step: string; stepEn: string; supplierId: Id; supplierName: string; quantity: number; goodQuantity: number; scrapQuantity: number; out: number
+  unitPrice: number | null; currency: string; sentOn: string; dueOn: string; closedOn: string | null; cancelledOn: string | null; note: string; createdBy: string; receipts: { date: string; good: number; scrap: number; receivedBy: string }[]
+}
+export interface ReadyStep { jobStepId: Id; id: Id; number: string; itemId: Id; step: string; stepEn: string; supplierId: Id | null; unitPrice: number | null; subcontractDays: number; plannedStart: string; quantity: number; takesParts: boolean }
+export interface Offer {
+  id: Id; supplierId: Id; supplierName: string; routeId: Id; mode: Mode; terms: Terms; currency: string; leadTimeDays: number; validUntil: string | null; expired: boolean; note: string; total: number | null
+  cost: { goodsTry: number; landedTry: number; arrival: string; unlisted: Id[] } | null; lines: { itemId: Id; quantity: number; unitPrice: number | null }[]
+}
+export type RequestStatus = 'Open' | 'Waiting' | 'Approved' | 'Ordered' | 'Cancelled'
+export interface PurchaseRequest {
+  id: Id; number: string; status: RequestStatus; createdOn: string; neededBy: string | null; reason: string; createdBy: string; offerId: Id | null; purchaseOrder: string | null; canDecide: boolean; offers: Offer[]
+  lines: { itemId: Id; quantity: number; for: Peg[] }[]; decisions: { kind: 'Submitted' | 'Approved' | 'Rejected'; at: string; by: string; amountTry: number | null; note: string }[]
+}
+export interface RequestState { requests: PurchaseRequest[]; limit: number | null; approvalFromTry: number | null }
+export interface ForecastState { months: string[]; leadDays: number; items: { itemId: Id; sold: boolean; averagePerMonth: number; months: { month: string; quantity: number; ordered: number }[] }[] }

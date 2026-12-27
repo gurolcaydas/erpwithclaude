@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
 import { SalesPrices } from '../prices'
-import type { BomNode, Card, Item, Lot, Step, SupplierPart } from '../types'
+import { usePlaces } from '../places'
+import type { BomNode, BomVersion, Card, Item, Lot, Step, StockSpot, SupplierPart } from '../types'
 import { addDays, CostLines, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Picture, RecordForm, Table, useAction } from '../ui'
 import { Checks } from './Quality'
 import { Options } from './Supply'
@@ -41,11 +42,12 @@ function ItemList() {
 
 const emptyItem = {
   code: '', name: '', nameEn: '', type: 'Buy', departmentId: null as number | null, stockUnit: 'adet', wholeUnits: true, weightKg: 0, safetyStock: 0,
-  purchaseUnit: 'adet', purchaseToStock: 1, inboundDays: 1, jobLotSize: 0, vatPct: 20, customsCode: '', active: true, tracking: 'None', inspect: false, barcode: '',
+  purchaseUnit: 'adet', purchaseToStock: 1, inboundDays: 1, jobLotSize: 0, vatPct: 20, customsCode: '', active: true, tracking: 'None', inspect: false, barcode: '', homePlaceId: null as number | null,
 }
 
 function ItemForm({ item, onClose, onDone }: { item?: Item; onClose: () => void; onDone: (id: number) => void }) {
   const { t, meta, named, unit, reloadItems } = useApp()
+  const places = usePlaces()
   const buy = (v: typeof emptyItem) => v.type === 'Buy'
   const units = (current: string): [string, string][] => [...new Set([...meta.units, current])].map(u => [u, unit(u)])
   return (
@@ -56,7 +58,7 @@ function ItemForm({ item, onClose, onDone }: { item?: Item; onClose: () => void;
         { key: 'departmentId', label: t('department'), options: meta.departments.map(d => [d.id, named(d)]), when: v => !buy(v) }, { key: 'stockUnit', label: t('unit'), options: units(item?.stockUnit ?? 'adet') },
         { key: 'purchaseUnit', label: t('items.purchaseUnit'), options: units(item?.purchaseUnit ?? 'adet'), when: buy }, { key: 'purchaseToStock', label: t('items.purchaseToStock'), type: 'number', hint: t('items.purchaseToStockHint'), when: buy },
         { key: 'inboundDays', label: t('items.inboundDays'), type: 'number', step: 1, hint: t('items.inboundHint'), when: buy }, { key: 'jobLotSize', label: t('items.jobLot'), type: 'number', hint: t('items.jobLotHint'), when: v => !buy(v) },
-        { key: 'weightKg', label: t('items.weight'), type: 'number' }, { key: 'safetyStock', label: t('items.safety'), type: 'number' }, { key: 'vatPct', label: t('vatPct'), type: 'number', max: 100, hint: t('items.vatHint') },
+        { key: 'weightKg', label: t('items.weight'), type: 'number' }, { key: 'safetyStock', label: t('items.safety'), type: 'number' }, { key: 'homePlaceId', label: t('places.home'), optional: true, options: places.options('–'), hint: t('places.homeHint') }, { key: 'vatPct', label: t('vatPct'), type: 'number', max: 100, hint: t('items.vatHint') },
         { key: 'customsCode', label: t('items.customsCode'), optional: true, hint: t('items.customsHint') }, { key: 'barcode', label: t('items.barcode'), optional: true, hint: t('items.barcodeHint') },
         { key: 'tracking', label: t('items.tracking'), options: (['None', 'Lot', 'Serial'] as const).map(x => [x, t(`items.tracking.${x}`)]), hint: t('items.trackingHint') }, { key: 'inspect', label: t('items.inspect'), type: 'check' }, { key: 'wholeUnits', label: t('items.whole'), type: 'check' }, { key: 'active', label: t('active'), type: 'check' }]} />
   )
@@ -66,6 +68,7 @@ function ItemCard({ id }: { id: number }) {
   const { t, items, named, num, unit, can, meta, date, dynamic, reloadItems, lang } = useApp()
   const { data, error, reload } = useData<Card>(`/items/${id}/card`)
   const action = useAction()
+  const places = usePlaces()
   const [editing, setEditing] = useState(false)
   const [counting, setCounting] = useState(false)
   const item = items.get(id)
@@ -85,6 +88,7 @@ function ItemCard({ id }: { id: number }) {
             <div><dt>{t('items.onHand')}</dt><dd className={item.onHand < item.safetyStock ? 'late' : ''}>{num(item.onHand)} {unit(item.stockUnit)}</dd></div>
             {item.onHold > 0 && <div><dt>{t('quality.onHold')}</dt><dd><a href="#/quality">{num(item.onHold)} {unit(item.stockUnit)}</a></dd></div>}
             {item.tracking !== 'None' && <div><dt>{t('items.tracking')}</dt><dd>{t(`items.tracking.${item.tracking}`)}</dd></div>}
+            {item.homePlaceId && <div><dt>{t('places.home')}</dt><dd>{places.name(item.homePlaceId)}</dd></div>}
             <div><dt>{t('items.safety')}</dt><dd>{num(item.safetyStock)}</dd></div>
             <div><dt>{t('vatPct')}</dt><dd>{num(item.vatPct)}</dd></div>
             {item.customsCode && <div><dt>{t('items.customsCode')}</dt><dd>{item.customsCode}</dd></div>}
@@ -95,9 +99,10 @@ function ItemCard({ id }: { id: number }) {
       {can('ViewCosts') && <SalesPrices itemId={id} />}
       {(item.inspect || data.checks.length > 0) && <Checks itemId={id} checks={data.checks} onChange={reload} />}
       {data.usedIn.length > 0 && <><h2>{t('items.usedIn')}</h2><Table head={[t('product'), '#' + t('items.perParent')]}>{data.usedIn.map(u => <tr key={u.parentId}><td><ItemName id={u.parentId} /></td><td className="n">{num(u.quantity)} {unit(item.stockUnit)}</td></tr>)}</Table></>}
+      {data.places.length > 0 && <><h2>{t('places.where')}</h2><Table head={[t('places.place'), '#' + t('quantity')]}>{data.places.map(p => <tr key={p.placeId}><td>{places.name(p.placeId)}</td><td className="n">{num(p.quantity)} {unit(item.stockUnit)}{p.lots > 0 && <small>{t('places.numbers', { n: p.lots })}</small>}</td></tr>)}</Table></>}
       <h2>{t('items.history')}</h2>
-      <Table head={[t('date'), t('status'), t('order'), '#' + t('quantity'), t('name')]}>
-        {data.movements.map((m, i) => <tr key={i}><td>{date(m.at.slice(0, 10))}</td><td>{dynamic('reason.' + m.reason)}</td><td>{m.reference}{m.lot && <small>{m.lot}</small>}</td><td className="n">{m.quantity > 0 ? '+' : ''}{num(m.quantity)}</td><td>{m.createdBy}</td></tr>)}
+      <Table head={[t('date'), t('status'), t('order'), t('places.place'), '#' + t('quantity'), t('name')]}>
+        {data.movements.map((m, i) => <tr key={i}><td>{date(m.at.slice(0, 10))}</td><td>{dynamic('reason.' + m.reason)}</td><td>{m.reference}{m.lot && <small>{m.lot}</small>}</td><td>{places.name(m.placeId)}</td><td className="n">{m.quantity > 0 ? '+' : ''}{num(m.quantity)}</td><td>{m.createdBy}</td></tr>)}
       </Table>
       {editing && <ItemForm item={item} onClose={() => setEditing(false)} onDone={() => { setEditing(false); reload() }} />}
       {counting && <Count item={item} onClose={() => setCounting(false)} onDone={() => { setCounting(false); reload(); reloadItems() }} />}
@@ -108,11 +113,15 @@ function ItemCard({ id }: { id: number }) {
 function Count({ item, onClose, onDone }: { item: Item; onClose: () => void; onDone: () => void }) {
   const { t, named, unit, num } = useApp()
   const { data: lots } = useData<Lot[]>(item.tracking === 'None' ? null : `/lots?itemId=${item.id}`)
-  const [v, set] = useState({ lotId: null as number | null, counted: item.onHand, reason: '' })
+  const [v, set] = useState({ placeId: null as number | null, lotId: null as number | null, counted: item.onHand, reason: '' })
+  const { data: spots } = useData<StockSpot[]>('/stock-places')
+  const places = usePlaces()
+  const there = (x: { placeId: number | null; lotId: number | null }) => (spots ?? []).filter(s => s.itemId === item.id && (!x.placeId || s.placeId === x.placeId) && (!x.lotId || s.lotId === x.lotId)).reduce((sum, s) => sum + s.quantity, 0)
   return (
     <Dialog title={`${t('items.count')}: ${named(item)}`} onClose={onClose}>
       <Form submit={t('save')} onSubmit={async () => { await call('POST', `/items/${item.id}/count`, v); onDone() }}>
-        <Fields value={v} set={x => set(x.lotId === v.lotId ? x : { ...x, counted: x.lotId ? lots!.find(l => l.id === x.lotId)!.onHand : item.onHand })} fields={[
+        <Fields value={v} set={x => set(x.lotId === v.lotId && x.placeId === v.placeId ? x : { ...x, counted: there(x) })} fields={[
+          { key: 'placeId', label: t('places.place'), optional: true, options: places.options(t('places.everywhere')) },
           { key: 'lotId', label: t('lots.number'), optional: true, options: [[null, t('lots.all')], ...(lots ?? []).map((l): [number, string] => [l.id, `${l.number} (${num(l.onHand)})`])], when: () => item.tracking !== 'None' },
           { key: 'counted', label: `${t('items.counted')} (${unit(item.stockUnit)})`, type: 'number', hint: t('items.countHint') }, { key: 'reason', label: t('supply.reason') }]} />
       </Form>
@@ -129,11 +138,11 @@ function Steps({ id, steps, onChange }: { id: number; steps: Step[]; onChange: (
   const inside = (v: { workCenterId: number | null }) => !!v.workCenterId
   return (
     <>
-      <div className="title"><h2>{t('items.steps')}</h2>{can('EditProducts') && <button onClick={() => setEditing({ sequence: (steps.at(-1)?.sequence ?? 0) + 10, name: '', nameEn: '', workCenterId: meta.workCenters[0]?.id ?? null, setupHours: 0, runHoursPerUnit: 0, subcontractPriceTry: 0, subcontractDays: 0 })}>{t('items.addStep')}</button>}</div>
+      <div className="title"><h2>{t('items.steps')}</h2>{can('EditProducts') && <button onClick={() => setEditing({ sequence: (steps.at(-1)?.sequence ?? 0) + 10, name: '', nameEn: '', workCenterId: meta.workCenters[0]?.id ?? null, setupHours: 0, runHoursPerUnit: 0, subcontractPriceTry: 0, subcontractDays: 0, supplierId: null })}>{t('items.addStep')}</button>}</div>
       <p className="muted">{t('items.stepsHint')}</p>
       {action.problem}
       <Table head={['#' + t('items.stepNumber'), t('name'), t('jobs.workCenter'), '#' + t('items.setup'), '#' + t('items.run'), '']}>
-        {steps.map(s => <tr key={s.id}><td className="n">{s.sequence}</td><td>{named(s)}</td><td>{s.workCenterId ? named(meta.workCenters.find(w => w.id === s.workCenterId)) : <>{t('jobs.outside')}<small>{s.subcontractDays} {t('days')}{prices && `, ${num(s.subcontractPriceTry ?? 0)} TRY / ${t('items.piece')}`}</small></>}</td>
+        {steps.map(s => <tr key={s.id}><td className="n">{s.sequence}</td><td>{named(s)}</td><td>{s.workCenterId ? named(meta.workCenters.find(w => w.id === s.workCenterId)) : <>{meta.suppliers.find(x => x.id === s.supplierId)?.name ?? t('jobs.outside')}<small>{s.subcontractDays} {t('days')}{prices && `, ${num(s.subcontractPriceTry ?? 0)} TRY / ${t('items.piece')}`}</small></>}</td>
           <td className="n">{s.workCenterId ? num(s.setupHours) : ''}</td><td className="n">{s.workCenterId ? num(s.runHoursPerUnit, 4) : ''}</td>
           <td className="n buttons">{can('EditProducts') && <><button onClick={() => setEditing(s)}>{t('edit')}</button><button disabled={action.busy} onClick={() => action.run(async () => { await call('DELETE', `/steps/${s.id}`); onChange() })}>{t('delete')}</button></>}</td></tr>)}
       </Table>
@@ -141,20 +150,27 @@ function Steps({ id, steps, onChange }: { id: number; steps: Step[]; onChange: (
         fields={[{ key: 'sequence', label: t('items.stepNumber'), type: 'number', step: 1, hint: t('items.stepNumberHint') }, { key: 'name', label: t('name') }, { key: 'nameEn', label: t('nameEn'), optional: true },
           { key: 'workCenterId', label: t('jobs.workCenter'), optional: true, options: [[null, t('jobs.outside')], ...meta.workCenters.map((w): [number, string] => [w.id, named(w)])] },
           { key: 'setupHours', label: t('items.setup'), type: 'number', when: inside }, { key: 'runHoursPerUnit', label: t('items.run'), type: 'number', when: inside },
+          { key: 'supplierId', label: t('jobs.outside'), optional: true, options: [[null, '–'], ...meta.suppliers.filter(x => x.active || x.id === editing.supplierId).map((x): [number, string] => [x.id, x.name])], when: v => !inside(v) },
           { key: 'subcontractPriceTry', label: t('items.subPrice'), type: 'number', when: v => !inside(v) }, { key: 'subcontractDays', label: t('items.subDays'), type: 'number', step: 1, when: v => !inside(v) }]} />}
     </>
   )
 }
 
 function BomSection({ id }: { id: number }) {
-  const { t, items, named, num, money, unit, can } = useApp()
+  const { t, items, named, num, money, unit, can, date } = useApp()
   const [quantity, setQuantity] = useState(1)
-  const { data, error, reload } = useData<{ tree: BomNode; problem: string | null }>(quantity > 0 ? `/items/${id}/bom?quantity=${quantity}` : null)
+  const versions = useData<BomVersion[]>(`/items/${id}/bom-versions`)
+  const [chosen, setChosen] = useState<number | null>(null)
+  const version = versions.data?.find(v => (chosen ? v.id === chosen : v.current)) ?? versions.data?.at(-1)
+  const { data, error, reload } = useData<{ tree: BomNode; problem: string | null }>(quantity > 0 ? `/items/${id}/bom?quantity=${quantity}${chosen ? `&versionId=${chosen}` : ''}` : null)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<BomNode>()
   const [closed, setClosed] = useState<string[]>([])
   const action = useAction()
-  if (!data) return <Loading error={error} />
+  if (!data || !versions.data) return <Loading error={error ?? versions.error} />
+  // A list that was in use is copied into a new version by the server, so only an old one is closed.
+  const editable = can('EditProducts') && (!version || version.current || version.canChange)
+  const changed = (r?: { versionId: number }) => { if (r && chosen && r.versionId !== chosen) setChosen(null); versions.reload(); reload() }
   const costs = data.tree.cost !== null
   const rows: ReactNode[] = []
   const walk = (nodes: BomNode[], depth: number, path: string) => nodes.forEach(n => {
@@ -168,34 +184,65 @@ function BomSection({ id }: { id: number }) {
         <td className="n">{num(n.quantityPerParent, 4)} {unit(n.unit)}</td><td className="n">{n.scrapPct ? num(n.scrapPct) : ''}</td><td className="n">{num(n.quantity)} {unit(n.unit)}</td>
         <td className="n">{num(items.get(n.itemId)?.onHand ?? 0)}</td>
         {costs && <td className="n">{money(n.cost!.total)}</td>}
-        <td className="n buttons">{depth === 0 && can('EditProducts') && <><button onClick={() => setEditing(n)}>{t('edit')}</button><button disabled={action.busy} onClick={() => action.run(async () => { await call('DELETE', `/bom-lines/${n.bomLineId}`); reload() })}>{t('remove')}</button></>}</td>
+        <td className="n buttons">{depth === 0 && editable && <><button onClick={() => setEditing(n)}>{t('edit')}</button><button disabled={action.busy} onClick={() => action.run(async () => { changed(await call<{ versionId: number }>('DELETE', `/bom-lines/${n.bomLineId}`)) })}>{t('remove')}</button></>}</td>
       </tr>)
     if (open) walk(n.components, depth + 1, key)
   })
   walk(data.tree.components, 0, '')
   return (
     <>
-      <div className="title"><h2>{t('items.bom')}</h2><span className="inline"><Field label={t('items.bomFor')}><NumberInput value={quantity} onChange={setQuantity} /></Field>{can('EditProducts') && <button onClick={() => setAdding(true)}>{t('items.addPart')}</button>}</span></div>
+      <div className="title"><h2>{t('items.bom')}</h2><span className="inline">{versions.data.length > 1 && <Field label={t('versions.version')}><select value={version?.id} onChange={e => { const v = versions.data!.find(x => x.id === Number(e.target.value))!; setChosen(v.current ? null : v.id) }}>{versions.data.map(v => <option key={v.id} value={v.id}>{t('versions.n', { n: v.number })}{v.current && ` (${t('versions.current')})`}</option>)}</select></Field>}<Field label={t('items.bomFor')}><NumberInput value={quantity} onChange={setQuantity} /></Field>{editable && <button onClick={() => setAdding(true)}>{t('items.addPart')}</button>}</span></div>
+      {version && !version.current && <p className="answer warn first">{t(version.lastDay ? 'versions.shownOld' : 'versions.shownNext', { n: version.number, d: date(version.validFrom), e: version.lastDay ? date(version.lastDay) : '' })}</p>}
+      {editable && version?.current && !version.canChange && <p className="muted">{t('versions.editHint')}</p>}
       {data.problem && <p className="problem">{data.problem}</p>}
       {action.problem}
       <Table head={[t('items.part'), '#' + t('items.perParent'), '#' + t('items.scrap'), '#' + t('quantity'), '#' + t('items.onHand'), ...(costs ? ['#' + t('items.cost') + ' (TRY)'] : []), '']}>{rows}</Table>
       {data.tree.cost && <div className="narrow"><h3>{t('items.cost')}</h3><CostLines cost={data.tree.cost} quantity={data.tree.quantity} /></div>}
-      {(adding || editing) && <BomLineForm parentId={id} line={editing} name={editing && named(editing)} onClose={() => { setAdding(false); setEditing(undefined) }} onDone={() => { setAdding(false); setEditing(undefined); reload() }} />}
+      {(adding || editing) && <BomLineForm parentId={id} versionId={version?.id} line={editing} name={editing && named(editing)} onClose={() => { setAdding(false); setEditing(undefined) }} onDone={r => { setAdding(false); setEditing(undefined); changed(r) }} />}
+      <Versions itemId={id} versions={versions.data} onChange={() => { setChosen(null); versions.reload(); reload() }} />
     </>
   )
 }
 
-function BomLineForm({ parentId, line, name, onClose, onDone }: { parentId: number; line?: BomNode; name?: string; onClose: () => void; onDone: () => void }) {
+function BomLineForm({ parentId, versionId, line, name, onClose, onDone }: { parentId: number; versionId?: number; line?: BomNode; name?: string; onClose: () => void; onDone: (r: { versionId: number }) => void }) {
   const { t, items, named } = useApp()
   const [v, set] = useState({ componentId: 0, quantity: line?.quantityPerParent ?? 1, scrapPct: line?.scrapPct ?? 0 })
   return (
     <Dialog title={name ?? t('items.addPart')} onClose={onClose}>
-      <Form submit={t('save')} onSubmit={async () => { await (line ? call('PUT', `/bom-lines/${line.bomLineId}`, v) : call('POST', '/bom-lines', { parentId, ...v })); onDone() }}>
+      <Form submit={t('save')} onSubmit={async () => onDone(await (line ? call<{ versionId: number }>('PUT', `/bom-lines/${line.bomLineId}`, v) : call<{ versionId: number }>('POST', '/bom-lines', { parentId, versionId, ...v })))}>
         {!line && <Field label={t('items.part')}><select required value={v.componentId || ''} onChange={e => set({ ...v, componentId: Number(e.target.value) })}><option value="" />{[...items.values()].filter(i => i.id !== parentId).map(i => <option key={i.id} value={i.id}>{i.code} · {named(i)}</option>)}</select></Field>}
         <Field label={t('items.perParent')}><NumberInput value={v.quantity} onChange={quantity => set({ ...v, quantity })} /></Field>
         <Field label={t('items.scrap')}><NumberInput value={v.scrapPct} max={100} onChange={scrapPct => set({ ...v, scrapPct })} /></Field>
       </Form>
     </Dialog>
+  )
+}
+
+/** What changed from version to version, and the jobs made to each. */
+function Versions({ itemId, versions, onChange }: { itemId: number; versions: BomVersion[]; onChange: () => void }) {
+  const { t, meta, items, named, num, date, can, unit } = useApp()
+  const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<BomVersion>()
+  const action = useAction()
+  const manage = can('EditProducts')
+  const done = () => { setAdding(false); setEditing(undefined); onChange() }
+  const amount = (quantity: number | null, scrap: number | null, id: number) => (quantity === null ? '–' : `${num(quantity, 4)} ${unit(items.get(id)?.stockUnit ?? '')}${scrap ? ` + ${num(scrap)}%` : ''}`)
+  return (
+    <>
+      <div className="title"><h3>{t('versions.title')}</h3>{manage && <button onClick={() => setAdding(true)}>{t('versions.new')}</button>}</div>
+      {action.problem}
+      <Table head={[t('versions.version'), t('prices.valid'), t('versions.changes'), t('versions.jobs'), '']}>
+        {versions.map(v => <tr key={v.id}><td><b>{t('versions.n', { n: v.number })}</b>{v.current ? <span className="tag good">{t('versions.current')}</span> : v.validFrom > meta.today && <span className="tag warn">{t('versions.next')}</span>}{v.note && <small>{v.note}</small>}</td>
+          <td>{v.lastDay && v.lastDay < v.validFrom ? t('versions.replaced') : <>{date(v.validFrom)} – {v.lastDay ? date(v.lastDay) : t('items.noEnd')}</>}<small>{v.createdBy !== '-' && v.createdBy}</small></td>
+          <td>{v.changes.map(c => <small key={c.componentId}>{named(items.get(c.componentId))}: {amount(c.oldQuantity, c.oldScrap, c.componentId)} → <b>{amount(c.newQuantity, c.newScrap, c.componentId)}</b></small>)}</td>
+          <td>{v.jobs.slice(0, 4).map(j => j.number).join(', ')}{v.jobs.length > 4 && ` +${v.jobs.length - 4}`}</td>
+          <td className="n buttons">{manage && <><button onClick={() => setEditing(v)}>{t('edit')}</button>{v.canChange && versions.length > 1 && <button disabled={action.busy} onClick={() => action.run(async () => { await call('DELETE', `/bom-versions/${v.id}`); onChange() })}>{t('delete')}</button>}</>}</td></tr>)}
+      </Table>
+      {adding && <RecordForm title={t('versions.new')} start={{ validFrom: addDays(meta.today, 1), note: '', copyFrom: null as number | null }} onClose={() => setAdding(false)} onDone={done} save={v => call('POST', `/items/${itemId}/bom-versions`, v)}
+        fields={[{ key: 'validFrom', label: t('items.validFrom'), type: 'date', from: meta.today, hint: t('versions.fromHint') }, { key: 'note', label: t('versions.why') }, { key: 'copyFrom', label: t('versions.copy'), optional: true, options: [[null, t('versions.copyValid')], ...versions.map((v): [number, string] => [v.id, t('versions.n', { n: v.number })])] }]} />}
+      {editing && <RecordForm title={t('versions.n', { n: editing.number })} start={editing} onClose={() => setEditing(undefined)} onDone={done} save={v => call('PUT', `/bom-versions/${v.id}`, v)}
+        fields={[{ key: 'validFrom', label: t('items.validFrom'), type: 'date', from: meta.today, when: () => editing.canChange }, { key: 'note', label: t('versions.why'), optional: true }]} />}
+    </>
   )
 }
 

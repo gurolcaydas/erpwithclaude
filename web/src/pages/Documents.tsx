@@ -9,7 +9,7 @@ type Waiting = NonNullable<EDocuments['toInvoice']>[0]
 const colours: Record<DocumentStatus, string> = { Ready: 'warn', Sending: 'warn', Sent: 'good', Accepted: 'good', Rejected: 'bad', Failed: 'bad', Cancelled: 'bad' }
 
 export function DocumentsPage() {
-  const { t, date, price, can, dynamic, lang } = useApp()
+  const { t, date, price, num, can, dynamic, lang } = useApp()
   const { data, error, reload } = useData<EDocuments>('/edocuments')
   const orders = useData<Order[]>('/orders')
   const [invoicing, setInvoicing] = useState<Waiting>()
@@ -34,7 +34,7 @@ export function DocumentsPage() {
       {action.problem}
       {data.toInvoice && <><h2>{t('doc.toInvoice')}</h2>
         <Table head={[t('order'), t('doc.for'), t('date'), t('doc.lastDay'), '#' + t('doc.net'), '']}>
-          {data.toInvoice.map(w => <tr key={`${w.orderId}-${w.cancellationId}`}><td><b>{w.number}</b><small>{w.customer}</small></td><td>{t(w.cancellationId ? 'doc.cancellationCharge' : 'doc.delivery')}</td><td>{date(w.date)}</td>
+          {data.toInvoice.map(w => <tr key={`${w.orderId}-${w.cancellationId}-${w.despatchId}`}><td><b>{w.number}</b><small>{w.customer}</small></td><td>{t(w.cancellationId ? 'doc.cancellationCharge' : 'doc.delivery')}<small>{w.despatch}</small></td><td>{date(w.date)}</td>
             <td className={w.late ? 'late' : ''}>{date(w.lastDay)}</td><td className="n">{price(w.net)} {w.currency}</td>
             <td className="n buttons">{can('CreateInvoices') && <>{w.cancellationId && <button onClick={() => setCharging(w)}>{t('doc.review')}</button>}<button className="primary" onClick={() => setInvoicing(w)}>{t('doc.createInvoice')}</button></>}</td></tr>)}
         </Table></>}
@@ -45,8 +45,8 @@ export function DocumentsPage() {
             <td className="n buttons">{can('CreateInvoices') && <>{files(`/invoices/${i.id}`)}{buttons(`/invoices/${i.id}`, i)}</>}</td></tr>)}
         </Table></>}
       <h2>{t('doc.despatches')}</h2>
-      <Table head={[t('doc.despatch'), t('order'), t('doc.leaves'), t('ship.plate'), t('status'), '']}>
-        {data.despatches.map(d => <tr key={d.id}><td><b>{d.number}</b><small>{time(d.issuedAt)}</small></td><td>{d.order}<small>{d.customer}</small></td><td>{local(d.leavesAt)}</td><td>{d.plate}<small>{d.carrierName}</small></td><td>{status(d)}</td>
+      <Table head={[t('doc.despatch'), t('order'), '#' + t('quantity'), t('doc.leaves'), t('ship.plate'), t('status'), '']}>
+        {data.despatches.map(d => <tr key={d.id}><td><b>{d.number}</b><small>{time(d.issuedAt)}</small></td><td>{d.order}<small>{d.customer}</small></td><td className="n">{num(d.quantity)}{d.quantity !== d.orderQuantity && <small>/ {num(d.orderQuantity)}</small>}</td><td>{local(d.leavesAt)}</td><td>{d.plate}<small>{d.carrierName}</small></td><td>{status(d)}</td>
           <td className="n buttons">{can('DeliverOrders') && <>{files(`/despatches/${d.id}`)}{buttons(`/despatches/${d.id}`, d)}</>}</td></tr>)}
       </Table>
       {invoicing && <InvoiceForm waiting={invoicing} charges={chargesOf(invoicing)} onClose={() => setInvoicing(undefined)} onDone={done} />}
@@ -80,7 +80,7 @@ function InvoiceFields({ w, rate, onDone }: { w: Waiting; rate: number; onDone: 
     { key: 'mode', label: t('items.route'), options: ['Road', 'Sea', 'Air'].map(m => [m, dynamic('mode.' + m)]), when: () => w.countryCode !== 'TR' && !w.cancellationId },
     { key: 'note', label: t('quotes.note'), optional: true },
   ]
-  return <Form submit={t('doc.createInvoice')} onSubmit={async () => { await call('POST', w.cancellationId ? `/cancellations/${w.cancellationId}/invoice` : `/orders/${w.orderId}/invoice`, v); onDone() }}><Fields value={v} set={set} fields={fields} /></Form>
+  return <Form submit={t('doc.createInvoice')} onSubmit={async () => { await call('POST', w.cancellationId ? `/cancellations/${w.cancellationId}/invoice` : w.despatchId ? `/orders/${w.orderId}/despatches/${w.despatchId}/invoice` : `/orders/${w.orderId}/invoice`, v); onDone() }}><Fields value={v} set={set} fields={fields} /></Form>
 }
 
 function Charges({ waiting: w, start, onClose, onDone }: { waiting: Waiting; start: Charge[]; onClose: () => void; onDone: () => void }) {
