@@ -4,7 +4,7 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 
 **This is a prototype.** It runs on your own computer with an invented bicycle factory as sample data. It is not ready for real business data or for the internet.
 
-[Screenshots](docs/screenshots.md) · [Installation](docs/install.md) · [Kurulum (Türkçe)](docs/kurulum.md) · [Rules](docs/rules.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Screenshots](docs/screenshots.md) · [Installation](docs/install.md) · [Kurulum (Türkçe)](docs/kurulum.md) · [Moving your data](docs/migrate.md) · [Veri taşıma (Türkçe)](docs/veri-tasima.md) · [Rules](docs/rules.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ![A late shipment: the orders and jobs that move, and the lost margin](docs/images/late-material.png)
 
@@ -19,6 +19,7 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 | Quality | Checks, batch and serial numbers, customer returns, barcode labels and scanning |
 | Customers | Contacts, notes, follow-ups and tickets |
 | Money | Invoices, payments, what is owed, job costs, suggested entries on the Turkish chart of accounts |
+| Your own data | Departments, suppliers, parts, bills of materials, prices and stock from one Excel file, checked before it is saved |
 | Control | Nine roles with their own permissions, and a log of every sign-in and change |
 
 | Production calendar | Bill of materials | Accounting |
@@ -46,6 +47,8 @@ On Windows, or if a step fails, follow the [installation guide](docs/install.md)
 1. In **Supply**, press **Change date** on PO-1001, choose a day two weeks later and press **See the effect**. Nothing is saved until you confirm.
 2. In **Production calendar**, see which lines are busy and whether Saturday work would help.
 3. Sign in as another role to see how the permissions differ: `sales@`, `planning@`, `production@`, `supplychain@`, `warehouse@`, `quality@`, `maintenance@` or `finance@demo.local`, all with the same password.
+
+To try it with your own factory, start it without the sample data and load an Excel file: see [Moving your data](docs/migrate.md).
 
 ## Before real use
 

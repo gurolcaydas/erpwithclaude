@@ -21,6 +21,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Erp: Host=db;Database=erp;Username=erp;Password=${DB_PASSWORD}
       Demo__Password: ${DEMO_PASSWORD:?Copy .env.example to .env first}
+      Demo__Start: ${START_WITH:-sample}
     ports: ["127.0.0.1:${ERP_PORT:-8080}:8080"]
 volumes:
   data:

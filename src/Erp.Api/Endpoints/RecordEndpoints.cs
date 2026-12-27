@@ -73,14 +73,14 @@ public static class RecordEndpoints
         g.MapPost("", async (SupplierInput r, ErpDb db) =>
         {
             var supplier = new Supplier { Code = "", Name = "", City = "", Country = "" };
-            await Fill(supplier, r, db);
+            await FillSupplier(supplier, r, db);
             db.Add(supplier);
             await db.SaveChangesAsync();
             return new { supplier.Id };
         });
         g.MapPut("/{id:int}", async (int id, SupplierInput r, ErpDb db) =>
         {
-            await Fill(await db.Suppliers.FindAsync(id) ?? throw new NotFoundException(), r, db);
+            await FillSupplier(await db.Suppliers.FindAsync(id) ?? throw new NotFoundException(), r, db);
             await db.SaveChangesAsync();
         });
         g.MapPost("/{id:int}/routes", async (int id, RouteInput r, ErpDb db) =>
@@ -102,23 +102,23 @@ public static class RecordEndpoints
             db.Remove(await db.Set<SupplierRoute>().FindAsync(id) ?? throw new NotFoundException());
             await db.SaveChangesAsync();
         });
+    }
 
-        static async Task Fill(Supplier s, SupplierInput r, ErpDb db)
-        {
-            var code = Code(r.Code);
-            if (code == "" || string.IsNullOrWhiteSpace(r.Name) || string.IsNullOrWhiteSpace(r.City) || string.IsNullOrWhiteSpace(r.Country) || r.PaymentDays is < 0 or > 365) throw new RuleException("supplier_invalid");
-            if (await db.Suppliers.AnyAsync(x => x.Id != s.Id && x.Code == code)) throw new RuleException("code_taken");
-            if (!r.Active && await db.SupplierParts.AnyAsync(p => p.SupplierId == s.Id && p.Preferred)) throw new RuleException("supplier_in_plan");
-            (s.Code, s.Name, s.City, s.Country, s.Email, s.Active, s.PaymentDays) = (code, r.Name.Trim(), r.City.Trim(), r.Country.Trim(), r.Email.Trim(), r.Active, r.PaymentDays);
-        }
+    internal static async Task FillSupplier(Supplier s, SupplierInput r, ErpDb db)
+    {
+        var code = Code(r.Code);
+        if (code == "" || string.IsNullOrWhiteSpace(r.Name) || string.IsNullOrWhiteSpace(r.City) || string.IsNullOrWhiteSpace(r.Country) || r.PaymentDays is < 0 or > 365) throw new RuleException("supplier_invalid");
+        if (await db.Suppliers.AnyAsync(x => x.Id != s.Id && x.Code == code)) throw new RuleException("code_taken");
+        if (!r.Active && await db.SupplierParts.AnyAsync(p => p.SupplierId == s.Id && p.Preferred)) throw new RuleException("supplier_in_plan");
+        (s.Code, s.Name, s.City, s.Country, s.Email, s.Active, s.PaymentDays) = (code, r.Name.Trim(), r.City.Trim(), r.Country.Trim(), r.Email.Trim(), r.Active, r.PaymentDays);
+    }
 
-        static async Task FillRoute(SupplierRoute x, RouteInput r, ErpDb db)
-        {
-            if (new[] { r.TransitDays, r.CustomsDays, r.OriginCharges, r.FreightPerKg, r.ForwardingFee, r.InsurancePct, r.CustomsFeeTry }.Any(n => n < 0) || r.TransitDays > 365 || r.CustomsDays > 365) throw new RuleException("route_values");
-            await OrderEndpoints.CheckCurrency(db, r.Currency);
-            (x.Mode, x.Terms, x.TransitDays, x.CustomsDays, x.Currency) = (r.Mode, r.Terms, r.TransitDays, r.CustomsDays, r.Currency);
-            (x.OriginCharges, x.FreightPerKg, x.ForwardingFee, x.InsurancePct, x.CustomsFeeTry) = (r.OriginCharges, r.FreightPerKg, r.ForwardingFee, r.InsurancePct, r.CustomsFeeTry);
-        }
+    internal static async Task FillRoute(SupplierRoute x, RouteInput r, ErpDb db)
+    {
+        if (new[] { r.TransitDays, r.CustomsDays, r.OriginCharges, r.FreightPerKg, r.ForwardingFee, r.InsurancePct, r.CustomsFeeTry }.Any(n => n < 0) || r.TransitDays > 365 || r.CustomsDays > 365) throw new RuleException("route_values");
+        await OrderEndpoints.CheckCurrency(db, r.Currency);
+        (x.Mode, x.Terms, x.TransitDays, x.CustomsDays, x.Currency) = (r.Mode, r.Terms, r.TransitDays, r.CustomsDays, r.Currency);
+        (x.OriginCharges, x.FreightPerKg, x.ForwardingFee, x.InsurancePct, x.CustomsFeeTry) = (r.OriginCharges, r.FreightPerKg, r.ForwardingFee, r.InsurancePct, r.CustomsFeeTry);
     }
 
     /// <summary>Departments, facilities, production lines, shifts and days off.</summary>
@@ -127,10 +127,7 @@ public static class RecordEndpoints
         var g = app.MapGroup("").Requires(Permission.EditCalendar);
         async Task Department(Department d, DepartmentInput r, ErpDb db)
         {
-            var code = Code(r.Code);
-            if (code == "" || string.IsNullOrWhiteSpace(r.Name)) throw new RuleException("record_invalid");
-            if (await db.Departments.AnyAsync(x => x.Id != d.Id && x.Code == code)) throw new RuleException("code_taken");
-            (d.Code, d.Name, d.NameEn) = (code, r.Name.Trim(), English(r.NameEn, r.Name));
+            await FillDepartment(d, r, db);
             if (d.Id == 0) db.Add(d);
             await db.SaveChangesAsync();
         }
@@ -217,6 +214,14 @@ public static class RecordEndpoints
             db.Remove(await db.Holidays.FindAsync(date) ?? throw new NotFoundException());
             await db.SaveChangesAsync();
         });
+    }
+
+    internal static async Task FillDepartment(Department d, DepartmentInput r, ErpDb db)
+    {
+        var code = Code(r.Code);
+        if (code == "" || string.IsNullOrWhiteSpace(r.Name)) throw new RuleException("record_invalid");
+        if (await db.Departments.AnyAsync(x => x.Id != d.Id && x.Code == code)) throw new RuleException("code_taken");
+        (d.Code, d.Name, d.NameEn) = (code, r.Name.Trim(), English(r.NameEn, r.Name));
     }
 
     /// <summary>Employees, wages, hourly rates, exchange rates and company details.</summary>
@@ -319,6 +324,6 @@ public static class RecordEndpoints
                 if (++minutes[((int)s.Start.ToTimeSpan().TotalMinutes + t) % minutes.Length] > 1) throw new RuleException("shifts_overlap");
     }
 
-    private static string Code(string s) => s.Trim().ToUpperInvariant();
+    internal static string Code(string s) => s.Trim().ToUpperInvariant();
     private static string English(string english, string name) => string.IsNullOrWhiteSpace(english) ? name.Trim() : english.Trim();
 }
