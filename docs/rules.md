@@ -11,6 +11,18 @@ The rules behind the plan, the costs, the documents and the books. Read this bef
 - A job uses the BOM version that is valid on its start day, unless a person chooses another.
 - Every line has its own shifts and calendar. The planner uses the line that can finish first, unless a person chooses one.
 - Parts for the whole job leave the stock when its first step is finished.
+- A job made for certain orders (the "For" field) serves those first. Other orders get only what is left over.
+- A released job leaves parts in stock to an order that needs them earlier than the job can start.
+
+## Detailed schedule
+
+- On the schedule a line does one job after another, within its hours. A job waits until its line is free. Everywhere else a busy line is only reported as over capacity, so dates there can be earlier.
+- Moving a job sets the first day it may start, and its line. It still waits for its parts and for free hours. The whole job moves: its later steps follow in order.
+- The job moved last goes in front of the others on its day. The others make room.
+- A line can only be swapped for one that does the same work.
+- Moving a proposed job makes it a real job when the schedule is saved. That needs the right to create jobs; moving open jobs is open to production and planning.
+- A job with pieces at a subcontractor cannot be moved.
+- Every move shows which orders get later or earlier before anything is saved. If the plan changed since, saving is refused.
 
 ## Rules the cost follows
 

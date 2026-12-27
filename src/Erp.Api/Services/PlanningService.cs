@@ -75,8 +75,11 @@ public class PlanningService(ErpDb db, TimeProvider clock)
             if (s is { WorkCenterId: { } center, LineId: { } line }) lines.TryAdd(center, line);
         return new OpenJob(j.Id, j.Number, j.ItemId, steps.LastOrDefault(s => s.DoneOn != null)?.GoodQuantity ?? j.Quantity, j.PlannedStart, lines,
             steps.Where(s => s.DoneOn is null).Select(s => new RoutingStep(j.ItemId, s.Sequence, s.Name, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, s.SubcontractPriceTry, Days(s))).ToList(), j.PartsTaken,
-            version?.Lines.OrderBy(l => l.Id).Select(l => BomService.Line(l, j.ItemId, DateOnly.MinValue, null)).ToList());
+            version?.Lines.OrderBy(l => l.Id).Select(l => BomService.Line(l, j.ItemId, DateOnly.MinValue, null)).ToList(), j.Rank, Orders(j.MadeFor));
     }
+
+    /// <summary>The order numbers in what a person typed, such as "SO-1001, SO-1002".</summary>
+    public static List<string> Orders(string madeFor) => [.. madeFor.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
     public Task<List<WorkCenterRate>> Rates() =>
         db.WorkCenterRates.Select(r => new WorkCenterRate(r.WorkCenterId, r.LabourPerHourTry, r.MachinePerHourTry, r.ValidFrom, r.ValidTo)).ToListAsync();

@@ -12,7 +12,14 @@ public sealed record Peg(string? OrderNumber, decimal Quantity)
 /// <param name="WaitingFor">The late shipment or purchase holding this job up, if any.</param>
 public sealed record PlannedJob(
     string Reference, int ItemId, string ItemCode, decimal Quantity, DateOnly Start, DateOnly Finish,
-    int? OpenJobId, string? WaitingFor, IReadOnlyList<JobStage> Stages, IReadOnlyList<Peg> Pegs);
+    int? OpenJobId, string? WaitingFor, IReadOnlyList<JobStage> Stages, IReadOnlyList<Peg> Pegs)
+{
+    /// <summary>The first day on which every part is there. The job cannot start earlier.</summary>
+    public DateOnly PartsReady { get; init; }
+
+    /// <summary>The part that arrives last. Null when all parts are there today.</summary>
+    public int? LastPartId { get; init; }
+}
 
 /// <param name="LineId">Null while the job is at a subcontractor.</param>
 /// <param name="To">Last day at this place.</param>
@@ -65,11 +72,11 @@ public sealed record Plan(
 /// <summary>
 /// Material planning across all BOM levels. Orders are served by promised date. Each need takes stock first, then
 /// open shipments, then a new job or purchase. Needs are dated backwards from delivery, so nothing is ordered
-/// earlier than it has to be; real dates then run forwards from when components arrive, so one late part moves
-/// everything above it. The plan runs twice: the second pass aims at the dates the first pass found achievable,
+/// earlier than it has to be. A released job serves the orders it was made for first, and leaves parts in stock to orders that need them earlier. Real dates then run forwards from when components arrive, so one late part moves
+/// everything above it. The plan runs at least twice: the last pass aims at the dates the earlier ones found achievable,
 /// so when an order is late anyway its other parts are not bought early and left waiting in the warehouse.
 /// Each job goes to the line where it fits best at that moment, unless a person chose the line. How busy a line is
-/// is reported but does not move dates. Expected sales come last: they use what is left over and only buy parts with a long lead time.
+/// is reported but does not move dates, except in a detailed schedule: there a line does one job after another within its hours. Expected sales come last: they use what is left over and only buy parts with a long lead time.
 /// </summary>
 public sealed class Planner
 {
@@ -81,7 +88,10 @@ public sealed class Planner
         public OpenShipment? Shipment;
         public DelayCause? Cause;
         public bool Committed;
+        public bool MadeByUs;
         public DateOnly? NeededBy;
+        /// <summary>The open orders a released job was made for.</summary>
+        public IReadOnlySet<string>? MadeFor;
         public readonly List<Peg> Pegs = [];
     }
 
@@ -91,6 +101,8 @@ public sealed class Planner
     private readonly PlanningData _data;
     private readonly DateOnly _today;
     private readonly Scenario _scenario;
+    private readonly bool _oneByOne;
+    private bool _jobsFirst;
     private readonly WorkCalendar _calendar;
     private readonly Bom _bom;
     private readonly Dictionary<DateOnly, Bom> _boms = [];
@@ -100,13 +112,19 @@ public sealed class Planner
     private readonly Dictionary<(int LineId, DateOnly Date), decimal> _lineLoad = [];
     private readonly ILookup<int, RoutingStep> _routing;
     private readonly Dictionary<int, List<Supply>> _supplies = [];
+    private readonly Dictionary<string, IReadOnlySet<string>> _madeFor = [];
+    private readonly HashSet<string> _served = [];
+    /// <summary>When a released job could start in the pass before. A job that waits for one part does not hold the others earlier.</summary>
+    private Dictionary<int, DateOnly> _realStart = [];
+    private const int MostTries = 5;
+    private readonly List<(int ItemId, DateOnly Date, decimal Quantity)> _claims = [];
     private readonly List<(PlannedJob Job, Supply Supply)> _jobs = [];
     private readonly List<(PlannedPurchase Purchase, Supply Supply)> _purchases = [];
     private readonly List<(int ItemId, DateOnly Date, decimal Change)> _movements = [];
 
-    private Planner(PlanningData data, DateOnly today, Scenario scenario)
+    private Planner(PlanningData data, DateOnly today, Scenario scenario, bool oneByOne)
     {
-        (_data, _today, _scenario) = (data, today, scenario);
+        (_data, _today, _scenario, _oneByOne) = (data, today, scenario, oneByOne);
         _calendar = new WorkCalendar(data.Holidays, data.WorkingSaturdays);
         _bom = new Bom(data.BomLines, today);
         _items = data.Items.ToDictionary(i => i.Id);
@@ -117,22 +135,38 @@ public sealed class Planner
         foreach (var center in data.RoutingSteps.Concat(data.Jobs.SelectMany(j => j.StepsLeft ?? [])).Select(s => s.WorkCenterId).OfType<int>().Distinct().Select(id => _workCenters[id]))
             if (center.Lines.Count == 0 || center.Lines.Any(l => l.HoursPerDay <= 0)) throw new InvalidOperationException($"Work centre {center.Code} has no line with working hours");
         foreach (var item in data.Items) _supplies[item.Id] = [];
+        var orders = data.Orders.Select(o => o.Number).ToHashSet();
+        foreach (var job in data.Jobs)
+            if (job.MadeFor?.Where(orders.Contains).ToHashSet() is { Count: > 0 } numbers) _madeFor[job.Reference] = numbers;
         foreach (var (itemId, qty) in data.Stock.Where(s => s.Value > 0))
             AddSupply(itemId, new Supply { Reference = "STOCK", Available = today, Free = qty, Committed = true });
         foreach (var s in data.Shipments.Where(s => s.Quantity > 0))
             AddSupply(s.ItemId, new Supply { Reference = s.Reference, Available = Usable(s), Free = s.Quantity, Shipment = s, Committed = true });
     }
 
-    public static Plan Run(PlanningData data, DateOnly today, Scenario? scenario = null)
+    /// <param name="oneByOne">A job waits until its line has free hours. Otherwise a busy line only shows as over capacity.</param>
+    public static Plan Run(PlanningData data, DateOnly today, Scenario? scenario = null, bool oneByOne = false)
     {
         scenario ??= Scenario.None;
         var promised = data.Orders.ToDictionary(o => o.Id, o => o.PromisedDate);
-        var achievable = new Planner(data, today, scenario).Run(promised).Orders.ToDictionary(o => o.OrderId, o => o.ExpectedDate);
-        return new Planner(data, today, scenario).Run(achievable);
+        // A released job that has to wait for one part leaves its other parts to orders that need them sooner, which can make it wait longer.
+        var starts = data.Jobs.ToDictionary(j => j.Id, j => Max(today, j.PlannedStart));
+        Plan first;
+        var tries = 0;
+        bool later;
+        do
+        {
+            first = new Planner(data, today, scenario, oneByOne) { _realStart = new(starts) }.Run(promised);
+            later = false;
+            foreach (var job in first.Jobs)
+                if (job.OpenJobId is { } id && job.Start > starts[id]) (starts[id], later) = (job.Start, true);
+        } while (later && ++tries < MostTries);
+        return new Planner(data, today, scenario, oneByOne) { _realStart = starts }.Run(first.Orders.ToDictionary(o => o.OrderId, o => o.ExpectedDate));
     }
 
     private Plan Run(IReadOnlyDictionary<int, DateOnly> targets)
     {
+        ClaimForEarlierOrders();
         ScheduleOpenJobs();
         var outcomes = new List<(OrderDemand Order, DateOnly Expected, DelayCause? Cause)>();
         foreach (var order in _data.Orders.OrderBy(o => o.PromisedDate).ThenBy(o => o.Number, StringComparer.Ordinal))
@@ -141,6 +175,7 @@ public sealed class Planner
             var ready = Fulfil(_items[order.ItemId], order.Quantity, shipBy, order.Number, []);
             var ship = Max(ready.Available, shipBy);
             _movements.Add((order.ItemId, ship, -Rounded(_items[order.ItemId], order.Quantity)));
+            _served.Add(order.Number);
             outcomes.Add((order, ship.AddDays(order.DeliveryDays), ready.Cause));
         }
         ReplenishSafetyStock();
@@ -183,12 +218,18 @@ public sealed class Planner
 
         var left = Rounded(item, quantity);
         // A new purchase cannot arrive before this, so waiting for a planned one until then costs nothing.
+        var serving = order is null ? null : _madeFor.GetValueOrDefault(order) ?? new HashSet<string> { order };
+        // Only a released job that starts after an order needs the part has to leave it alone.
+        var claimed = _jobsFirst ? _claims.Where(c => c.ItemId == item.Id && c.Date < neededBy).Sum(c => c.Quantity) : 0;
         var latestUseful = item.Type == ItemType.Buy ? Max(neededBy, NewPurchaseAvailable(item, _today)) : neededBy;
-        foreach (var supply in _supplies[item.Id].Where(s => s.Free > 0 && (s.Committed || s.Available <= latestUseful))
+        foreach (var supply in _supplies[item.Id].Where(s => s.Free > 0 && (s.Committed || s.Available <= latestUseful) && MayUse(s, serving))
                      .OrderByDescending(s => s.Committed).ThenBy(s => s.Available).ToList())
         {
             if (left <= 0) break;
-            var take = Math.Min(left, supply.Free);
+            var kept = supply.MadeByUs ? 0 : Math.Min(claimed, supply.Free);
+            claimed -= kept;
+            var take = Math.Min(left, supply.Free - kept);
+            if (take <= 0) continue;
             Take(supply, take, neededBy, order);
             left -= take;
             Consider(supply.Available, supply.Shipment is null
@@ -202,6 +243,43 @@ public sealed class Planner
             Consider(supply.Available, supply.Cause);
         }
         return result;
+    }
+
+    private bool MayUse(Supply supply, IReadOnlySet<string>? orders) =>
+        supply.MadeFor is not { } own || orders is not null && own.Overlaps(orders) || own.IsSubsetOf(_served);
+
+    /// <summary>
+    /// What the orders take from stock and shipments, and when. Released jobs are planned first, but one that starts in March
+    /// must not take the parts an order needs in January.
+    /// </summary>
+    private void ClaimForEarlierOrders()
+    {
+        if (_data.Jobs.Count == 0) return;
+        var there = _supplies.ToDictionary(s => s.Key, s => s.Value.Sum(x => x.Free));
+        var made = _data.Jobs.Select(j => (Job: j, Orders: _madeFor.GetValueOrDefault(j.Reference))).GroupBy(j => j.Job.ItemId)
+            .ToDictionary(g => g.Key, g => g.Select(j => (j.Orders, Left: j.Job.Quantity)).ToList());
+        void Claim(Item item, decimal quantity, DateOnly date, string order)
+        {
+            var left = Rounded(item, quantity);
+            var jobs = made.GetValueOrDefault(item.Id) ?? [];
+            for (var i = 0; i < jobs.Count && left > 0; i++)
+            {
+                if (jobs[i].Orders is { } own && !own.Contains(order)) continue;
+                var fromJob = Math.Min(left, jobs[i].Left);
+                jobs[i] = (jobs[i].Orders, jobs[i].Left - fromJob);
+                left -= fromJob;
+            }
+            var taken = Math.Min(left, there[item.Id]);
+            if (taken > 0) _claims.Add((item.Id, date, taken));
+            there[item.Id] -= taken;
+            left -= taken;
+            if (left <= 0 || item.Type == ItemType.Buy) return;
+            var steps = _routing[item.Id].ToList();
+            var start = LatestStart(steps, left, ChooseLines(steps, left, date, null, null), date);
+            foreach (var line in BomOn(Max(_today, start)).Components(item.Id)) Claim(_items[line.ComponentId], left * line.Quantity * (1 + line.ScrapPct / 100), start, order);
+        }
+        foreach (var order in _data.Orders.OrderBy(o => o.PromisedDate).ThenBy(o => o.Number, StringComparer.Ordinal))
+            Claim(_items[order.ItemId], order.Quantity, order.PromisedDate.AddDays(-order.DeliveryDays), order.Number);
     }
 
     private static void Take(Supply supply, decimal quantity, DateOnly neededBy, string? order)
@@ -241,14 +319,16 @@ public sealed class Planner
     /// <summary>Released jobs come first: their components are spoken for. Component jobs go before the jobs that use them.</summary>
     private void ScheduleOpenJobs()
     {
+        _jobsFirst = true;
         var depth = _bom.ParentsFirst(_data.Items.Select(i => i.Id)).Select((id, index) => (id, index)).ToDictionary(x => x.id, x => -x.index);
-        foreach (var job in _data.Jobs.OrderBy(j => depth[j.ItemId]).ThenBy(j => j.PlannedStart).ThenBy(j => j.Id))
+        foreach (var job in _data.Jobs.OrderBy(j => depth[j.ItemId]).ThenBy(j => Max(_today, j.PlannedStart)).ThenBy(j => j.Rank).ThenBy(j => j.PlannedStart).ThenBy(j => j.Id))
         {
             var item = _items[job.ItemId];
             var start = Max(_today, job.PlannedStart);
             var steps = job.StepsLeft ?? _routing[item.Id].ToList();
             Make(item, job.Quantity, start, steps, ChooseLines(steps, job.Quantity, null, start, job.Lines), job.Reference, [item.Code], job);
         }
+        _jobsFirst = false;
     }
 
     private Supply Make(Item item, decimal quantity, DateOnly latestStart, IReadOnlyList<RoutingStep> steps, IReadOnlyDictionary<int, Line> lines, string? order, IReadOnlyList<string> path, OpenJob? open = null)
@@ -257,22 +337,25 @@ public sealed class Planner
         var start = Max(earliestStart, latestStart);
         DelayCause? cause = null;
         var used = new List<(int ItemId, decimal Quantity)>();
+        var parts = (Ready: _today, LastId: (int?)null);
+        var partsBy = open is null ? latestStart : Max(latestStart, _realStart.GetValueOrDefault(open.Id));
         foreach (var line in open is { PartsTaken: true } ? [] : open?.Components ?? BomOn(Max(_today, latestStart)).Components(item.Id))
         {
             var component = _items[line.ComponentId];
             var needed = Rounded(component, quantity * line.Quantity * (1 + line.ScrapPct / 100));
-            var ready = Fulfil(component, needed, latestStart, order, path);
+            var ready = Fulfil(component, needed, partsBy, order, path);
             used.Add((component.Id, needed));
             if (ready.Available > start || ready.Available == start && cause is null) cause = ready.Cause;
             start = Max(start, ready.Available);
+            if (ready.Available > parts.Ready) parts = (ready.Available, component.Id);
         }
         var schedule = Schedule(steps, quantity, lines, start);
         (start, var finish) = (schedule.Start, schedule.Finish);
         foreach (var (key, hours) in schedule.Load) _lineLoad[key] = _lineLoad.GetValueOrDefault(key) + hours;
         var reference = open?.Reference ?? $"PJ-{_jobs.Count(j => j.Job.OpenJobId is null) + 1:000}";
         if (cause is null && start == earliestStart) cause = new DelayCause(DelayReason.ProductionTime, reference, finish, path);
-        var supply = new Supply { Reference = reference, Available = finish, Free = quantity, Cause = cause, Committed = open is not null };
-        _jobs.Add((new PlannedJob(reference, item.Id, item.Code, quantity, start, finish, open?.Id, null, schedule.Stages, []), supply));
+        var supply = new Supply { Reference = reference, Available = finish, Free = quantity, Cause = cause, Committed = open is not null, MadeByUs = true, MadeFor = open is null ? null : _madeFor.GetValueOrDefault(open.Reference) };
+        _jobs.Add((new PlannedJob(reference, item.Id, item.Code, quantity, start, finish, open?.Id, null, schedule.Stages, []) { PartsReady = parts.Ready, LastPartId = parts.LastId }, supply));
         AddSupply(item.Id, supply);
         foreach (var (itemId, qty) in used) _movements.Add((itemId, start, -qty));
         return supply;
@@ -303,14 +386,12 @@ public sealed class Planner
         void NextDay() => (day, dayUsed) = (day.AddDays(1), 0);
         foreach (var step in steps)
         {
-            DateOnly begin;
-            DateOnly end;
             if (step.WorkCenterId is not { } center)
             {
                 if (step.SubcontractDays == 0) continue;
                 if (dayUsed > 0) NextDay();
-                begin = day = _calendar.NextWorkingDay(day);
-                end = _calendar.Add(begin, step.SubcontractDays - 1);
+                var begin = day = _calendar.NextWorkingDay(day);
+                var end = _calendar.Add(begin, step.SubcontractDays - 1);
                 day = end.AddDays(1);
                 stages.Add(new JobStage(null, begin, end));
                 start ??= begin;
@@ -321,21 +402,30 @@ public sealed class Planner
             var left = Hours(step, quantity);
             if (left <= 0) continue;
             if (!calendar.IsWorkingDay(day)) (day, dayUsed) = (calendar.NextWorkingDay(day), 0);
-            begin = end = day;
+            DateOnly? first = null;
+            var last = day;
             while (left > 0)
             {
                 if (!calendar.IsWorkingDay(day)) (day, dayUsed) = (calendar.NextWorkingDay(day), 0);
                 var open = calendar.Hours(day, line.HoursPerDay);
+                // The jobs planned before this one have used the first part of the day.
+                if (_oneByOne) dayUsed = Math.Max(dayUsed, _lineLoad.GetValueOrDefault((line.Id, day)) / open);
+                if (dayUsed >= 0.9999m)
+                {
+                    NextDay();
+                    continue;
+                }
                 var take = Math.Min(left, open * (1 - dayUsed));
                 load[(line.Id, day)] = load.GetValueOrDefault((line.Id, day)) + take;
                 left -= take;
-                end = day;
+                first ??= day;
+                last = day;
                 dayUsed = left > 0 ? 1 : dayUsed + take / open;
                 if (dayUsed >= 0.9999m) NextDay();
             }
-            start ??= begin;
-            if (stages.Count > 0 && stages[^1].LineId == line.Id) stages[^1] = stages[^1] with { To = end };
-            else stages.Add(new JobStage(line.Id, begin, end));
+            start ??= first;
+            if (stages.Count > 0 && stages[^1].LineId == line.Id) stages[^1] = stages[^1] with { To = last };
+            else stages.Add(new JobStage(line.Id, first!.Value, last));
         }
         if (start is null) // nothing to do still takes a day
         {

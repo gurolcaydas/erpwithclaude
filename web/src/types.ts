@@ -33,7 +33,7 @@ export interface OrderPlan {
   revenueTry: number | null; cost: Cost | null; sellingCost: SellingCost | null; latePenaltyTry: number | null; extraCostTry: number
   marginTry: number | null; marginPct: number | null; costProblem: string | null
 }
-export interface PlannedJob { reference: string; itemId: Id; itemCode: string; quantity: number; start: string; finish: string; openJobId: Id | null; waitingFor: string | null; stages: { lineId: Id | null; from: string; to: string }[]; pegs: Peg[] }
+export interface PlannedJob { reference: string; itemId: Id; itemCode: string; quantity: number; start: string; finish: string; openJobId: Id | null; waitingFor: string | null; stages: { lineId: Id | null; from: string; to: string }[]; pegs: Peg[]; partsReady: string; lastPartId: Id | null }
 export interface PlannedPurchase { reference: string; itemId: Id; itemCode: string; quantity: number; orderDate: string; available: string; urgent: boolean; pegs: Peg[] }
 export interface ShipmentUse { shipmentId: Id; daysEarly: number; unassigned: number }
 export interface CapacityDay { date: string; working: boolean; plannedHours: number; availableHours: number }
@@ -41,6 +41,7 @@ export interface CapacityWeek { weekStart: string; plannedHours: number; availab
 export interface CapacityLoad { workCenterId: Id; lineId: Id; days: CapacityDay[]; weeks: CapacityWeek[] }
 export interface StockProjection { itemId: Id; itemCode: string; onHand: number; safetyStock: number; weeks: { weekStart: string; in: number; out: number; closing: number }[] }
 export interface Plan { date: string; orders: OrderPlan[]; jobs: PlannedJob[]; purchases: PlannedPurchase[]; shipments: ShipmentUse[]; capacity: CapacityLoad[]; stock: StockProjection[] }
+export type SchedulePlan = Pick<Plan, 'date' | 'orders' | 'jobs' | 'capacity'>
 export interface PlanResponse { plan: Plan; warehouseValue: { weeks: { weekStart: string; valueTry: number }[]; missing: string[] } | null }
 export interface Impact {
   orders: { before: OrderPlan; after: OrderPlan }[]

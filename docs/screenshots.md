@@ -58,6 +58,12 @@ Open jobs, and the jobs the plan proposes.
 
 ![Production jobs](images/jobs.png)
 
+### Schedule
+
+Drag a job to another day or line. The orders that become late are named at once, and nothing is saved until you decide.
+
+![Schedule](images/schedule.png)
+
 ### Production calendar
 
 How full each line is, week by week.

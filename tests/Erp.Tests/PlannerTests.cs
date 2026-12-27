@@ -383,6 +383,77 @@ public class PlannerTests
     }
 
     [Fact]
+    public void In_a_detailed_schedule_a_line_does_one_job_after_another()
+    {
+        // Three jobs of 40 h for the same day: the last three weeks before it, instead of 120 h in one week.
+        var plan = Planner.Run(WithLines(Line(1, 8)), Today, oneByOne: true);
+        Assert.Equal([new(2027, 2, 8), new(2027, 2, 15), new(2027, 2, 22)], plan.Jobs.Select(j => j.Start));
+        Assert.All(plan.Capacity.Single().Days, d => Assert.True(d.PlannedHours <= d.AvailableHours));
+        Assert.All(plan.Orders, o => Assert.Equal(0, o.DaysLate));
+
+        // Two weeks earlier there is no room left: only one of the three can be on time.
+        var soon = WithLines(Line(1, 8));
+        soon = soon with { Stock = new Dictionary<int, decimal> { [Rim] = 2000, [Spoke] = 20000 }, Orders = soon.Orders.Select(o => o with { PromisedDate = new(2027, 1, 11) }).ToList() };
+        Assert.Equal([0, 7, 14], Planner.Run(soon, Today, oneByOne: true).Orders.Select(o => o.DaysLate));
+        Assert.Equal([0, 0, 0], Planner.Run(soon, Today).Orders.Select(o => o.DaysLate));
+    }
+
+    [Fact]
+    public void A_moved_job_goes_in_front_of_the_others_on_its_day()
+    {
+        // 12 h and 4 h: together two days. Whoever goes second waits for the first.
+        OpenJob first = new(1, "WO-1", Wheel, 110, Today), second = new(2, "WO-2", Wheel, 30, Today);
+        IEnumerable<(string, DateOnly, DateOnly)> Run(params OpenJob[] jobs) =>
+            Planner.Run(WithLines(Line(1, 8)) with { Orders = [], Jobs = jobs }, Today, oneByOne: true).Jobs.OrderBy(j => j.Reference).Select(j => (j.Reference, j.Stages[0].From, j.Stages[0].To));
+        DateOnly monday = Today, tuesday = Today.AddDays(1);
+        Assert.Equal([("WO-1", monday, tuesday), ("WO-2", tuesday, tuesday)], Run(first, second));
+        Assert.Equal([("WO-1", monday, tuesday), ("WO-2", monday, monday)], Run(first, second with { Rank = -1 }));
+    }
+
+    [Fact]
+    public void A_job_serves_the_order_it_was_made_for()
+    {
+        // 30 wheels = 4 h. The job for the later order was moved to March; the earlier order must not wait for it.
+        var data = WithLines(Line(1, 8)) with
+        {
+            Orders = [Order(1, "SO-1", Wheel, 30, new(2027, 1, 18)), Order(2, "SO-2", Wheel, 30, new(2027, 2, 1))],
+            Jobs = [new(1, "WO-1", Wheel, 30, new(2027, 3, 1), MadeFor: ["SO-2"])],
+        };
+        var plan = Planner.Run(data, Today, oneByOne: true);
+        Assert.Equal([0, 29], plan.Orders.Select(o => o.DaysLate)); // 1 March is one day of work, so it is ready on 2 March
+        Assert.Equal([new Peg("SO-1", 30)], plan.Jobs.Single(j => j.OpenJobId is null).Pegs);
+        // Once the order it was made for is gone, anybody may have it.
+        Assert.Single(Planner.Run(data with { Orders = [data.Orders[0]] }, Today, oneByOne: true).Jobs);
+    }
+
+    [Fact]
+    public void A_job_leaves_parts_in_stock_to_an_order_that_needs_them_earlier()
+    {
+        // 20 wheels in stock. SO-1 sells them in January; the bikes of WO-1 need 20 in March, so new ones are made.
+        var data = Data() with
+        {
+            Stock = new Dictionary<int, decimal> { [Wheel] = 20, [Frame] = 10, [Rim] = 100, [Spoke] = 1000 },
+            Orders = [Order(1, "SO-1", Wheel, 20, new(2027, 1, 11))], Jobs = [new(1, "WO-1", Bike, 10, new(2027, 3, 1))],
+        };
+        var plan = Planner.Run(data, Today);
+        Assert.Equal(0, plan.Orders.Single().DaysLate);
+        Assert.Equal((20m, (string?)null), plan.Jobs.Where(j => j.ItemId == Wheel).Select(j => (j.Quantity, j.Pegs.Single().OrderNumber)).Single());
+        // It was put on today, but its frames only come in March: it still leaves the wheels alone.
+        var waiting = data with { Stock = new Dictionary<int, decimal> { [Wheel] = 20, [Rim] = 100, [Spoke] = 1000 }, Jobs = [data.Jobs[0] with { PlannedStart = Today }] };
+        Assert.Equal(0, Planner.Run(waiting, Today).Orders.Single().DaysLate);
+        // A job that really starts first takes them, and the order waits.
+        Assert.Equal("SO-1", Planner.Run(data with { Jobs = [data.Jobs[0] with { PlannedStart = Today }] }, Today).Jobs.Single(j => j.ItemId == Wheel).Pegs.Single().OrderNumber);
+    }
+
+    [Fact]
+    public void A_job_says_which_part_it_waits_for()
+    {
+        var data = WithLines(Line(1, 8)) with { Orders = [], Stock = new Dictionary<int, decimal> { [Spoke] = 10000 }, Jobs = [new(1, "WO-1", Wheel, 30, Today)] };
+        var job = Planner.Run(data, Today, oneByOne: true).Jobs.Single();
+        Assert.Equal((Rim, new DateOnly(2027, 1, 11), new DateOnly(2027, 1, 11)), (job.LastPartId, job.PartsReady, job.Start)); // rims take 3 + 4 days
+    }
+
+    [Fact]
     public void Each_line_has_its_own_calendar()
     {
         // Line 1 is closed on Tuesday for maintenance and works on Saturday; line 2 follows the factory.

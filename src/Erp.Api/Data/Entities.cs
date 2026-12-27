@@ -699,6 +699,8 @@ public class Job
     public decimal Quantity { get; set; }
     public DateOnly PlannedStart { get; set; }
     public DateOnly PlannedFinish { get; set; }
+    /// <summary>Jobs that start on the same day are planned in this order, lowest first. A job somebody moves goes to the front.</summary>
+    public int Rank { get; set; }
     public string MadeFor { get; set; } = "";
     /// <summary>The parts list it is made to. Stays the same when a newer version starts. Empty for a product without parts.</summary>
     public int? BomVersionId { get; set; }
