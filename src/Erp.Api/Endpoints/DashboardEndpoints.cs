@@ -44,6 +44,7 @@ public static class DashboardEndpoints
                 AddNames("customers_overdue", true, late.Where(d => d.CustomerId is not null).Select(d => d.Number));
                 AddNames("suppliers_overdue", true, late.Where(d => d.SupplierId is not null).Select(d => d.Number));
             }
+            if (user.Can(Permission.ManageCosts)) AddNames("bills_to_book", false, await CostEndpoints.ToBook(db, new DateOnly(today.Year, today.Month, 1).AddMonths(-3)).Select(b => b.Number).ToListAsync());
             if (user.Can(Permission.ManageCrm))
             {
                 AddNames("tickets_late", true, await db.Tickets.Where(t => t.Status != TicketStatus.Closed && t.DueOn < today).OrderBy(t => t.DueOn).Select(t => t.Number).ToListAsync());

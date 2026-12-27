@@ -4,7 +4,7 @@ export type Mode = 'Road' | 'Sea' | 'Air'
 export const allTerms: Terms[] = ['EXW', 'FCA', 'FOB', 'CFR', 'CPT', 'CIF', 'CIP', 'DAP', 'DPU', 'DDP']
 
 export interface Me { id: Id; name: string; role: string; permissions: string[] }
-export interface Department { id: Id; code: string; name: string; nameEn: string }
+export interface Department { id: Id; code: string; name: string; nameEn: string; type: 'Production' | 'Support' | 'Management' }
 export interface Line { id: Id; code: string; name: string; nameEn: string; workCenterId: Id; stations: number; active: boolean; hoursPerDay: number; shiftIds: Id[]; days: { date: string; hours: number; note: string }[] }
 export interface WorkCenter { id: Id; code: string; name: string; nameEn: string; departmentId: Id; lines: Line[] }
 export interface Shift { id: Id; name: string; nameEn: string; start: string; end: string; breakMinutes: number; extraPayPct: number; active: boolean; hours: number }
@@ -81,6 +81,7 @@ export interface Job {
   status: 'Released' | 'Completed' | 'Cancelled'; completedQuantity: number; completedOn: string | null; hours: number; partsTaken: boolean; bomVersionId: Id | null; bomVersion: number | null
   steps: { id: Id; sequence: number; name: string; nameEn: string; workCenterId: Id | null; lineId: Id | null; supplierId: Id | null; goodQuantity: number | null; doneOn: string | null; doneBy: string }[]
 }
+export interface JobReasons { materialPrice: number; materialUse: number; labourHours: number; pay: number; machine: number; subcontract: number; overhead: number; scrap: number; total: number }
 export interface JobCostSide { material: number; labour: number; machine: number; subcontract: number; overhead: number; hours: number; total: number; employees: { employeeId: Id; hours: number; costTry: number }[] }
 
 export interface Charge { code: string; name: string; quantity: number; unit: string; unitPrice: number; vatPct: number }

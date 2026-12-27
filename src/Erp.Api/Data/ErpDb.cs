@@ -31,6 +31,9 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
     public DbSet<Despatch> Despatches => Set<Despatch>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<Bill> Bills => Set<Bill>();
+    public DbSet<CostEntry> CostEntries => Set<CostEntry>();
+    public DbSet<CostShareRow> CostShares => Set<CostShareRow>();
+    public DbSet<OverheadRateRow> OverheadRates => Set<OverheadRateRow>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Lot> Lots => Set<Lot>();
     public DbSet<QualityCheck> QualityChecks => Set<QualityCheck>();
@@ -70,6 +73,19 @@ public partial class ErpDb(DbContextOptions<ErpDb> options, IHttpContextAccessor
     {
         foreach (var name in (string[])["order_no", "job_no", "purchase_no", "quote_no", "payment_no", "lot_no", "inspection_no", "return_no", "maintenance_no", "ticket_no", "transfer_no", "count_no", "subcontract_no", "request_no"]) m.HasSequence<int>(name).StartsAt(1001);
         m.Entity<Department>().HasIndex(x => x.Code).IsUnique();
+        m.Entity<Department>().Property(x => x.Type).HasDefaultValue(DepartmentType.Production).HasSentinel(DepartmentType.Production);
+        m.Entity<ItemRow>().HasOne(x => x.Department).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<CostEntry>().HasOne(x => x.Department).WithMany().OnDelete(DeleteBehavior.Restrict);
+        m.Entity<CostEntry>().HasOne(x => x.Bill).WithMany(x => x.Costs).HasForeignKey(x => x.BillId).OnDelete(DeleteBehavior.Cascade);
+        m.Entity<CostEntry>().HasIndex(x => x.Date);
+        m.Entity<CostShareRow>().HasOne<Department>().WithMany().HasForeignKey(x => x.FromDepartmentId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<CostShareRow>().HasOne<Department>().WithMany().HasForeignKey(x => x.ToDepartmentId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<OverheadRateRow>().HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<JobPlanLine>().HasOne<Job>().WithMany(x => x.Plan).HasForeignKey(x => x.JobId);
+        m.Entity<JobPlanLine>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<JobPlanLine>().HasOne<WorkCenterRow>().WithMany().HasForeignKey(x => x.WorkCenterId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<JobPart>().HasOne<Job>().WithMany(x => x.Parts).HasForeignKey(x => x.JobId);
+        m.Entity<JobPart>().HasOne<ItemRow>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<AppUser>().HasIndex(x => x.Email).IsUnique();
         m.Entity<ItemRow>().HasIndex(x => x.Code).IsUnique();
         m.Entity<ItemPicture>().HasKey(x => x.ItemId);

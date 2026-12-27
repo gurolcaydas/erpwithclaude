@@ -10,10 +10,11 @@ public sealed record AssumedPrice(decimal Price, string Currency);
 /// <param name="Prices">New purchase prices, by item. The general material change does not touch them.</param>
 /// <param name="MaterialPct">Change of all other purchase prices.</param>
 /// <param name="FreightPct">Change of freight, origin charges and forwarding fees on purchases.</param>
-/// <param name="LabourPct">Change of the labour part of the hourly rates. Overhead follows, because it is a share of labour and machine cost.</param>
+/// <param name="LabourPct">Change of the labour part of the hourly rates. Overhead follows only where it is a percentage and not an hourly rate.</param>
+/// <param name="OverheadChangePct">Change of overhead, by the hour or as a percentage.</param>
 public sealed record CostAssumptions(
     IReadOnlyDictionary<string, decimal> Rates, IReadOnlyDictionary<int, SupplyOption> Supply, IReadOnlyDictionary<int, AssumedPrice> Prices,
-    decimal MaterialPct = 0, decimal FreightPct = 0, decimal LabourPct = 0, decimal SubcontractPct = 0)
+    decimal MaterialPct = 0, decimal FreightPct = 0, decimal LabourPct = 0, decimal SubcontractPct = 0, decimal OverheadChangePct = 0)
 {
     /// <summary>The same factory under these assumptions, so that every cost is worked out by the usual rules.</summary>
     public PlanningData Apply(PlanningData data)
@@ -33,6 +34,7 @@ public sealed record CostAssumptions(
                 Prices = Prices.TryGetValue(s.Key, out var p) ? [new PriceTier(0, p.Price, p.Currency, DateOnly.MinValue, null)] : s.Value.Prices.Select(x => x with { Price = Up(x.Price, MaterialPct) }).ToList(),
             }),
             WorkCenterRates = data.WorkCenterRates.Select(r => r with { LabourPerHourTry = Up(r.LabourPerHourTry, LabourPct) }).ToList(),
+            OverheadRates = data.OverheadRates.Select(r => r with { PerHourTry = Up(r.PerHourTry, OverheadChangePct) }).ToList(), OverheadPct = Up(data.OverheadPct, OverheadChangePct),
             RoutingSteps = data.RoutingSteps.Select(s => s with { SubcontractPriceTry = Up(s.SubcontractPriceTry, SubcontractPct) }).ToList(),
         };
     }

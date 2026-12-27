@@ -115,7 +115,7 @@ public class ExcelImport(ErpDb db, PlanningService planning, StockService stock,
         var old = _departments.GetValueOrDefault(code);
         if (old is null) row.NeedsRequired();
         var d = old ?? new Department { Code = "", Name = "", NameEn = "" };
-        await RecordEndpoints.FillDepartment(d, new(code, row.Text("name", d.Name), row.Text("nameEn", d.NameEn)), db);
+        await RecordEndpoints.FillDepartment(d, new(code, row.Text("name", d.Name), row.Text("nameEn", d.NameEn), row.Choice("type", d.Type)), db);
         if (old is not null) return Changed(d);
         db.Add(_departments[code] = d);
         return Outcome.Added;

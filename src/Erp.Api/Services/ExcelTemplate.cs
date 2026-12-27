@@ -95,7 +95,7 @@ public class ExcelTemplate(ErpDb db, PlanningService planning)
         switch (sheet)
         {
             case "departments":
-                return (await db.Departments.AsNoTracking().OrderBy(d => d.Code).ToListAsync()).Select(d => new Dictionary<string, object?> { ["code"] = d.Code, ["name"] = d.Name, ["nameEn"] = d.NameEn });
+                return (await db.Departments.AsNoTracking().OrderBy(d => d.Code).ToListAsync()).Select(d => new Dictionary<string, object?> { ["code"] = d.Code, ["name"] = d.Name, ["nameEn"] = d.NameEn, ["type"] = d.Type });
             case "suppliers":
                 return (await db.Suppliers.AsNoTracking().Include(s => s.Routes).OrderBy(s => s.Code).ToListAsync()).SelectMany(s => s.Routes.OrderBy(r => r.Id).Cast<SupplierRoute?>().DefaultIfEmpty().Select(r =>
                 {

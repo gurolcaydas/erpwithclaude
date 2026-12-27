@@ -28,7 +28,7 @@ public partial class ErpDb
     {
         ChangeTracker.DetectChanges();
         var pending = !LogChanges ? [] : ChangeTracker.Entries()
-            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && e.Entity is not (ChangeEntry or SignInEntry or DocumentCounter or JournalLine))
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && e.Entity is not (ChangeEntry or SignInEntry or DocumentCounter or JournalLine or JobPlanLine or JobPart))
             .Select(e => (Entry: e, e.State, Old: e.State == EntityState.Added ? null : e.OriginalValues.Clone())).ToList();
         if (pending.Count == 0) return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancel);
 
@@ -82,6 +82,8 @@ public partial class ErpDb
         if (e.Entity is StockMovement m) return await Text(e.Metadata.FindProperty(nameof(StockMovement.ItemId))!, m.ItemId, cancel) ?? "";
         if (e.Entity is SupplierOffer or SupplierOfferLine or PurchaseDecision) return await Parent(e, cancel);
         if (e.Entity is Activity a) return await Text(e.Metadata.FindProperty(nameof(Activity.CustomerId))!, a.CustomerId, cancel) ?? "";
+        if (e.Entity is CostEntry c) return await Text(e.Metadata.FindProperty(nameof(CostEntry.DepartmentId))!, c.DepartmentId, cancel) ?? "";
+        if (e.Entity is CostShareRow share) return await Text(e.Metadata.FindProperty(nameof(CostShareRow.FromDepartmentId))!, share.FromDepartmentId, cancel) ?? "";
         if (Name(e) is { } own) return own;
         return await Parent(e, cancel);
     }

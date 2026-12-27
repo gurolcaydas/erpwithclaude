@@ -4,6 +4,7 @@ import { call } from './api'
 import { AppContext, languages, translator, type Lang, type Text } from './app'
 import { AccountingPage } from './pages/Accounting'
 import { CalendarPage } from './pages/Calendar'
+import { CostsPage } from './pages/Costs'
 import { CrmPage } from './pages/Crm'
 import { DashboardPage } from './pages/Dashboard'
 import { DocumentsPage } from './pages/Documents'
@@ -53,6 +54,7 @@ const pages: { path: string; label: Text; page: () => React.ReactNode; needs?: s
   { path: 'scan', label: 'nav.scan', page: ScanPage },
   { path: 'quality', label: 'nav.quality', page: QualityPage },
   { path: 'items', label: 'nav.items', page: ItemsPage },
+  { path: 'costs', label: 'nav.costs', page: CostsPage, needs: ['ViewCosts', 'ManageCosts'] },
   { path: 'reports', label: 'nav.reports', page: ReportsPage, needs: ['ViewCosts'] },
   { path: 'records', label: 'nav.records', page: RecordsPage, needs: ['ManageCustomers', 'ManageSuppliers', 'EditCalendar', 'ManageRates', 'ViewPay', 'ManageCompany'] },
   { path: 'users', label: 'nav.users', page: UsersPage, needs: ['ManageUsers'] },

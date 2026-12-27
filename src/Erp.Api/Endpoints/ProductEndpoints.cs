@@ -373,6 +373,7 @@ public static class ProductEndpoints
         if (!Ubl.Units.ContainsKey(unit)) throw new RuleException("unit_unknown", unit);
         if (customs != "" && (customs.Length != 12 || !customs.All(char.IsAsciiDigit))) throw new RuleException("customs_code", code);
         if (r.Type == ItemType.Make && r.DepartmentId is null) throw new RuleException("department_required");
+        if (r.Type == ItemType.Make && (await db.Departments.FindAsync(r.DepartmentId) ?? throw new NotFoundException()).Type != DepartmentType.Production) throw new RuleException("department_production");
         if (await db.Items.AnyAsync(x => x.Id != i.Id && x.Code == code)) throw new RuleException("code_taken");
         (i.Code, i.Name, i.NameEn, i.Type) = (code, r.Name.Trim(), string.IsNullOrWhiteSpace(r.NameEn) ? r.Name.Trim() : r.NameEn.Trim(), r.Type);
         (i.DepartmentId, i.StockUnit, i.WholeUnits, i.WeightKg, i.SafetyStock) = (r.Type == ItemType.Make ? r.DepartmentId : null, unit, r.WholeUnits, r.WeightKg, r.SafetyStock);

@@ -63,7 +63,7 @@ Copy your columns into the sheets with **Paste Special > Values**, so that the f
 
 | Sheet | What to know | Often called |
 |---|---|---|
-| Departments | Every part you make needs one. | Section, division |
+| Departments | Every part you make needs a production department. The type is production, support or management. | Section, division |
 | Suppliers | Transport and transit days are needed. For sea and air, write the supplier in two rows. | Vendor, current account |
 | Parts | The type is **Made here** or **Bought**. | Item, material, stock card |
 | Bill of materials | One row for each part of a product. A wheel in a bicycle is one row, and the parts of the wheel are rows of the wheel. | Recipe, product tree |
@@ -98,6 +98,7 @@ How it works:
 4. **Orders:** the open customer orders.
 5. **Money owed:** open balances of customers and suppliers.
 6. **Users:** an account with the right role for everyone who works with it.
+7. **Costs:** book bills and other expenses to departments, share the support costs, and approve an hourly overhead rate.
 
 ## 7. Check the result
 

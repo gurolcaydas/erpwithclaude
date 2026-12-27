@@ -56,6 +56,7 @@ public static class ScheduleEndpoints
                 (job.PlannedStart, job.PlannedFinish, job.Rank) = (open.PlannedStart, planned.Finish, open.Rank);
                 JobEndpoints.PutOnLines(job, planned, data);
             }
+            foreach (var job in created.Values) JobCostService.SavePlan(job, await boms.Of(job), data, planning.Today);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         }).Requires(Permission.ScheduleJobs);

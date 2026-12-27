@@ -28,16 +28,31 @@ The rules behind the plan, the costs, the documents and the books. Read this bef
 
 - Landed cost is goods + freight + insurance + duty + fees, depending on the delivery terms (EXW to DDP). Import KDV is shown and left out of the cost.
 - Fees are per shipment and spread over the quantity that would really be ordered.
-- Actual job cost uses hours worked and each employee's monthly cost. Finishing a job fixes its material cost at that day's prices.
+- Actual job cost uses hours worked and each employee's monthly cost. Parts are costed at the prices of the day they leave the stock.
 - Subcontracted work is part of the job cost: every piece that comes back is charged, spoiled ones too, at the price and exchange rate of the day it was sent.
 - Stock and time entries cannot be changed, only corrected with a new entry. Prices, BOM lines, wages and rates have validity dates.
+
+## Departments and full cost
+
+- A department makes products (production), helps production (support) or runs the company (management). Each one is a cost centre. Only production departments have work centres and make products.
+- Bills without a purchase order or a subcontractor are booked to one or more departments, without VAT. Bills for an order are in the product cost already. A bill for parts or a machine is marked "Not an expense", because parts are counted when used and a machine through its depreciation.
+- Wages of support and management come from the employee records. Do not enter them again as an expense. Production wages reach the products through the hours on jobs.
+- Support costs go to production departments by percentages that add up to 100, valid from the first day of a month. A support department without percentages is shown as not shared.
+- Overhead is an amount for each hour of work, set for each production department. The ERP suggests it from full months: what was spent less what the machine rate charged, divided by the hours on jobs. A second suggestion assumes that the lines are full. Only finance or an administrator can approve a rate, and it counts from its first day. A department without a rate uses the percentage in the company details.
+- A job keeps the planned cost of the day it was created. Another quantity or parts list makes a new one, another day or line does not. Jobs from before this was added have none, so they are compared with today's cost, without reasons.
+- Production can correct the parts really used. Extra parts leave the stock, and parts that were left go back.
+- The reasons for a difference are material price, material use, hours, pay, machine, subcontractor, overhead and scrap. Together they are the actual cost less the planned cost of the good pieces.
+- Net profit is sales less product cost, delivery and a part of the management costs in proportion to the sales. The product cost comes from the finished jobs of the order, and from price lists and rates where there are none. The list says which.
+- Costs that reached no job are shown next to the profit and are not taken off it. Pay for idle hours in production is in neither amount: compare the hours paid with the hours on jobs. Late delivery penalties and cancellation charges are not included.
+- An employee who changes department takes the earlier months along in these reports.
+- These figures do not create accounting entries.
 
 ## Cost simulation
 
 - It uses the same rules as a quote, with other rates, suppliers or prices. Without a change it gives the same cost and margin as the quote. Nothing is saved.
 - Parts are costed at the price of buying them now, not at the price paid for what is in stock.
 - A typed purchase price replaces the whole price list of that part, and the general change of purchase prices does not touch it. A part without a supplier is taken as delivered to our door at the typed price.
-- The freight change covers freight, origin charges and forwarding fees on purchases. Customs broker fees stay. Overhead follows labour, because it is a share of labour and machine cost.
+- The freight change covers freight, origin charges and forwarding fees on purchases. Customs broker fees stay. The overhead change moves the hourly overhead rates. Where a department uses the percentage, overhead also follows labour.
 - An exchange rate also changes the revenue when the quote is in that currency.
 - Only roles that may see costs can open it. Price lists are shown only to roles that may see purchase prices.
 

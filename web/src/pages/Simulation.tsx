@@ -17,7 +17,7 @@ interface Result { today: Side | null; todayProblem: string | null; simulated: S
 interface PartChange { option?: string; price?: number; currency?: string }
 type Start = QuoteBody & { id?: number; number?: string }
 
-const noChange = { rates: {} as Record<string, number>, materialPct: 0, freightPct: 0, labourPct: 0, subcontractPct: 0, parts: {} as Record<number, PartChange> }
+const noChange = { rates: {} as Record<string, number>, materialPct: 0, freightPct: 0, labourPct: 0, subcontractPct: 0, overheadPct: 0, parts: {} as Record<number, PartChange> }
 const optionKey = (o: PartOption) => `${o.supplierPartId}:${o.routeId}`
 
 export function SimulationPage() {
@@ -82,7 +82,7 @@ function Simulation({ start, fromQuote }: { start: Start; fromQuote: boolean }) 
     return <tr key={key} className={sum ? 'sum' : ''}><td>{label}</td><td className="n">{today ? money(of(today)) : '–'}</td><td className="n">{money(of(simulated!))}</td><td className="n">{today ? signed(of(simulated!) - of(today)) : '–'}</td></tr>
   }
   const total = (s: Side) => s.cost.total + s.deliveryTry + s.dutyTry
-  const pct = (key: 'materialPct' | 'freightPct' | 'labourPct' | 'subcontractPct', hint?: string) =>
+  const pct = (key: 'materialPct' | 'freightPct' | 'labourPct' | 'subcontractPct' | 'overheadPct', hint?: string) =>
     <Field label={t(`simulation.${key}`)} hint={hint}><NumberInput min={-100} max={1000} value={change[key]} onChange={n => setChange({ ...change, [key]: n })} /></Field>
 
   return (
@@ -106,7 +106,7 @@ function Simulation({ start, fromQuote }: { start: Start; fromQuote: boolean }) 
       <div className="title"><h2>{t('simulation.whatIf')}</h2><button onClick={() => setChange(noChange)}>{t('simulation.reset')}</button></div>
       <div className="fields">
         {meta.currencies.filter(c => meta.rates[c]).map(c => <Field key={c} label={t('simulation.rate', { c })} hint={t('simulation.now', { n: num(meta.rates[c], 4) })}><NumberInput value={rates[c] ?? meta.rates[c]} onChange={n => setChange({ ...change, rates: { ...rates, [c]: n } })} /></Field>)}
-        {pct('materialPct', t('simulation.materialHint'))}{pct('freightPct')}{pct('labourPct', t('simulation.labourHint'))}{pct('subcontractPct')}
+        {pct('materialPct', t('simulation.materialHint'))}{pct('freightPct')}{pct('labourPct')}{pct('subcontractPct')}{pct('overheadPct')}
       </div>
 
       {problem !== undefined && <p className="problem" role="alert">{error(problem)}</p>}

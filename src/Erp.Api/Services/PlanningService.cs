@@ -48,7 +48,7 @@ public class PlanningService(ErpDb db, TimeProvider clock)
                 new DeliveryCharges(o.Terms, o.Currency, o.OriginCharges * (o.Quantity - o.DeliveredQuantity) / o.Quantity, o.Freight * (o.Quantity - o.DeliveredQuantity) / o.Quantity,
                     o.Insurance * (o.Quantity - o.DeliveredQuantity) / o.Quantity, o.ImportDutyPct, o.ImportFees * (o.Quantity - o.DeliveredQuantity) / o.Quantity))).ToListAsync(),
             holidays, saturdays,
-            settings.OverheadPct) { Forecast = await Forecast(), ForecastLeadDays = settings.ForecastLeadDays };
+            settings.OverheadPct) { Forecast = await Forecast(), ForecastLeadDays = settings.ForecastLeadDays, OverheadRates = await OverheadRates() };
     }
 
     private async Task<List<ForecastDemand>> Forecast()
@@ -83,6 +83,10 @@ public class PlanningService(ErpDb db, TimeProvider clock)
 
     public Task<List<WorkCenterRate>> Rates() =>
         db.WorkCenterRates.Select(r => new WorkCenterRate(r.WorkCenterId, r.LabourPerHourTry, r.MachinePerHourTry, r.ValidFrom, r.ValidTo)).ToListAsync();
+
+    /// <summary>Finance approves them for a department; the engine asks for them by work centre.</summary>
+    public Task<List<OverheadRate>> OverheadRates() =>
+        db.OverheadRates.SelectMany(r => db.WorkCenters.Where(w => w.DepartmentId == r.DepartmentId), (r, w) => new OverheadRate(w.Id, r.PerHourTry, r.ValidFrom, r.ValidTo)).ToListAsync();
 
     public static SupplyOption Option(SupplierPart p, SupplierRoute r) => new(
         p.ItemId, p.Id, r.Id, p.Supplier!.Code, p.Supplier.Name, r.Mode, p.LeadTimeDays, r.TransitDays, r.CustomsDays, p.MinOrderQty, p.LotSize,
