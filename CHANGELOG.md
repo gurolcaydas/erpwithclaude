@@ -1,8 +1,10 @@
 # Changes
 
-What users notice, newest first. There is no numbered release yet.
+What users notice, newest first.
 
-## Unreleased
+## 0.1.0 (2026-12-27)
+
+The first numbered version. It is a prototype for trying out, not yet for real business data.
 
 ### Added
 
