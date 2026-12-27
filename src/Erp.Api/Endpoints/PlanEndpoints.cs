@@ -87,7 +87,7 @@ public static class PlanEndpoints
     public static object Impact(Plan before, Plan after)
     {
         static Dictionary<(string, string), (DateOnly Start, DateOnly Finish)> Jobs(Plan p) => p.Jobs
-            .SelectMany(j => j.Pegs.Where(x => x.OrderNumber is not null).Select(x => (Key: (j.ItemCode, x.OrderNumber!), j.Start, j.Finish)))
+            .SelectMany(j => j.Pegs.Where(x => x.OrderNumber is not (null or Peg.Forecast)).Select(x => (Key: (j.ItemCode, x.OrderNumber!), j.Start, j.Finish)))
             .GroupBy(x => x.Key).ToDictionary(g => g.Key, g => (g.Min(x => x.Start), g.Max(x => x.Finish)));
         var oldJobs = Jobs(before);
         return new

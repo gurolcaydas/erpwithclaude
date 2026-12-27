@@ -24,7 +24,8 @@ public static class ScanEndpoints
             found.AddRange(await db.Shipments.Where(s => s.Reference == find || s.Line!.PurchaseOrder!.Number == find).OrderBy(s => s.Id)
                 .Select(s => new { Kind = "shipment", s.Id, Number = s.Reference, s.Line!.ItemId, Quantity = s.Quantity - s.ReceivedQuantity, Open = s.ArrivedOn == null && s.CancelledOn == null }).ToListAsync());
             found.AddRange(await db.Orders.Where(o => o.Number == find || db.Despatches.Any(d => d.OrderId == o.Id && d.Number == find))
-                .Select(o => new { Kind = "order", o.Id, o.Number, o.ItemId, o.Quantity, Open = o.DeliveredOn == null && o.CancelledOn == null }).ToListAsync());
+                .Select(o => new { Kind = "order", o.Id, o.Number, o.ItemId, Quantity = o.Quantity - (o.DeliveredOn == null ? o.DeliveredQuantity : 0), Open = o.DeliveredOn == null && o.CancelledOn == null }).ToListAsync());
+            found.AddRange(await db.Subcontracts.Where(s => s.Number == find).Select(s => new { Kind = "subcontract", s.Id, s.Number, s.JobStep!.Job!.ItemId, Quantity = s.Quantity - s.GoodQuantity - s.ScrapQuantity, Open = s.ClosedOn == null && s.CancelledOn == null }).ToListAsync());
             found.AddRange(await db.Inspections.Where(i => i.Number == find || i.DoneOn == null && i.Reference == find).Select(i => new { Kind = "inspection", i.Id, i.Number, i.ItemId, i.Quantity, Open = i.DoneOn == null }).ToListAsync());
             return found;
         });

@@ -8,8 +8,9 @@ public record CheckInput(int Sequence, string Name, string NameEn, string Unit, 
 /// <param name="Ok">Used for checks without limits. A measured value is judged by its limits.</param>
 public record ResultInput(int CheckId, decimal? Measured, bool Ok);
 public record LotQuantity(int LotId, decimal Quantity);
+/// <param name="PlaceId">Where the good part is put. Null means the usual shelf.</param>
 /// <param name="Rejected">For items without numbers. Otherwise RejectedLots says which.</param>
-public record InspectionInput(List<ResultInput> Results, decimal Rejected, List<LotQuantity> RejectedLots, RejectAction Action, string Note);
+public record InspectionInput(List<ResultInput> Results, decimal Rejected, List<LotQuantity> RejectedLots, RejectAction Action, string Note, int? PlaceId = null);
 public record ReturnInput(int OrderId, decimal Quantity, List<LotQuantity> Lots, string Reason, string CustomerDocument);
 
 /// <summary>Quality checks, batch and serial numbers, and goods that customers send back.</summary>
@@ -76,7 +77,7 @@ public static class StockEndpoints
             (x.Rejected, x.Action, x.Note, x.DoneOn, x.DoneBy) = (rejected, rejected > 0 ? r.Action : null, r.Note.Trim(), planning.Today, user.DisplayName());
             var passed = x.Lots.Where(l => l.Quantity > l.Rejected).Select(l => (l.Lot!, l.Quantity - l.Rejected)).ToList();
             var reason = x.Source switch { InspectionSource.Job => "job_output", InspectionSource.Return => "customer_return", _ => "receipt" };
-            if (x.Quantity > rejected) stock.Add(x.ItemId, x.Quantity - rejected, passed, reason, x.Reference, user.DisplayName());
+            if (x.Quantity > rejected) stock.Add(x.ItemId, x.Quantity - rejected, passed, reason, x.Reference, user.DisplayName(), await stock.Shelf(item, r.PlaceId));
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         }).Requires(Permission.InspectGoods);
@@ -106,18 +107,19 @@ public static class StockEndpoints
                 r.Id, r.Number, r.OrderId, Order = r.Order!.Number, Customer = r.Order.Customer!.Name, r.Order.ItemId, r.Quantity, r.Reason, r.CustomerDocument, r.Date, r.CreatedBy,
                 Credit = db.Payments.Where(p => p.Id == r.PaymentId && p.CancelledOn == null).Select(p => new { p.Number, p.Amount, p.Currency }).SingleOrDefault(),
                 Check = db.Inspections.Where(i => i.Source == InspectionSource.Return && i.Reference == r.Number).Select(i => new { i.Number, i.DoneOn, i.Rejected, i.Note }).SingleOrDefault(),
-                // The share of the invoice, as a starting point for the credit.
-                Invoice = db.Invoices.Where(i => i.OrderId == r.OrderId && i.CancellationId == null && i.Status != EDocumentStatus.Cancelled && i.Status != EDocumentStatus.Rejected)
-                    .Select(i => new { i.Number, i.Currency, Share = Math.Round(i.Total * r.Quantity / r.Order.Quantity, 2) }).SingleOrDefault(),
-            }).ToListAsync();
-            return list.Select(r => new { r.Id, r.Number, r.OrderId, r.Order, r.Customer, r.ItemId, r.Quantity, r.Reason, r.CustomerDocument, r.Date, r.CreatedBy, r.Check, Credited = r.Credit is not null, Credit = money ? r.Credit : null, Invoice = money ? r.Invoice : null });
+                // The share of the invoices, as a starting point for the credit.
+                Invoices = db.Invoices.Where(i => i.OrderId == r.OrderId && i.CancellationId == null && i.Status != EDocumentStatus.Cancelled && i.Status != EDocumentStatus.Rejected)
+                    .Select(i => new { i.Number, i.Currency, i.Total, Quantity = db.Despatches.Where(d => d.Id == i.DespatchId).Select(d => (decimal?)d.Quantity).FirstOrDefault() ?? r.Order.Quantity }).ToList(),
+            }).AsSplitQuery().ToListAsync();
+            return list.Select(r => new { r.Id, r.Number, r.OrderId, r.Order, r.Customer, r.ItemId, r.Quantity, r.Reason, r.CustomerDocument, r.Date, r.CreatedBy, r.Check, Credited = r.Credit is not null, Credit = money ? r.Credit : null,
+                Invoice = money && r.Invoices.Count > 0 ? new { Number = string.Join(", ", r.Invoices.Select(i => i.Number)), r.Invoices[0].Currency, Share = Math.Round(r.Invoices.Sum(i => i.Total) * Math.Min(1, r.Quantity / r.Invoices.Sum(i => i.Quantity)), 2) } : null });
         });
 
         // What a customer can still send back, with the numbers that were shipped.
         app.MapGet("/returns/orders", async (ErpDb db, StockService stock) =>
         {
             var result = new List<object>();
-            foreach (var o in await db.Orders.AsNoTracking().Include(o => o.Customer).Where(o => o.DeliveredOn != null).OrderByDescending(o => o.DeliveredOn).Take(300).ToListAsync())
+            foreach (var o in await db.Orders.AsNoTracking().Include(o => o.Customer).Where(o => o.DeliveredQuantity > 0).OrderByDescending(o => o.DeliveredOn == null).ThenByDescending(o => o.DeliveredOn).ThenByDescending(o => o.Id).Take(300).ToListAsync())
             {
                 var (left, lots) = await Returnable(o, db, stock);
                 if (left <= 0) continue;
@@ -133,7 +135,7 @@ public static class StockEndpoints
             await using var tx = await db.Database.BeginTransactionAsync();
             await db.LockStock();
             var order = await db.Orders.Include(o => o.Item).SingleOrDefaultAsync(o => o.Id == r.OrderId) ?? throw new NotFoundException();
-            if (order.DeliveredOn is null) throw new RuleException("order_not_delivered");
+            if (order.DeliveredQuantity == 0) throw new RuleException("order_not_delivered");
             var (left, lots) = await Returnable(order, db, stock);
             if (r.Quantity <= 0 || r.Quantity > left || order.Item!.WholeUnits && r.Quantity % 1 != 0) throw new RuleException("return_quantity");
             if (string.IsNullOrWhiteSpace(r.Reason)) throw new RuleException("cancel_reason");
@@ -160,7 +162,7 @@ public static class StockEndpoints
     private static async Task<(decimal Left, List<(int LotId, decimal Quantity)> Lots)> Returnable(CustomerOrder o, ErpDb db, StockService stock)
     {
         var numbers = db.Returns.Where(r => r.OrderId == o.Id).Select(r => r.Number);
-        var left = o.Quantity - await db.Returns.Where(r => r.OrderId == o.Id).SumAsync(r => r.Quantity);
+        var left = o.DeliveredQuantity - await db.Returns.Where(r => r.OrderId == o.Id).SumAsync(r => r.Quantity);
         var back = await db.Set<InspectionLot>().Where(l => db.Inspections.Any(i => i.Id == l.InspectionId && i.Source == InspectionSource.Return && numbers.Contains(i.Reference)))
             .GroupBy(l => l.LotId).Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Quantity);
         return (left, (await stock.Delivered(o)).Where(l => l.LotId is not null).Select(l => (l.LotId!.Value, l.Quantity - back.GetValueOrDefault(l.LotId!.Value))).Where(l => l.Item2 > 0).ToList());
@@ -197,7 +199,7 @@ public static class StockEndpoints
             if (!x.Job)
             {
                 var customer = await db.Orders.Where(o => o.Number == x.Reference).Select(o => new { o.Customer!.Name, o.DeliveredOn }).SingleAsync();
-                result.Add(new(null, x.Reference, "", lot.ItemId, "", customer.Name, customer.DeliveredOn, x.Quantity, []));
+                result.Add(new(null, x.Reference, "", lot.ItemId, "", customer.Name, customer.DeliveredOn ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(x.At, PlanningService.Istanbul)), x.Quantity, []));
                 continue;
             }
             var job = await db.Jobs.Where(j => j.Number == x.Reference).Select(j => new { j.ItemId, j.CompletedOn }).SingleAsync();

@@ -52,6 +52,50 @@ public class PlannerTests
     }
 
     [Fact]
+    public void Orders_use_up_the_forecast_and_the_rest_is_spread_over_the_month()
+    {
+        var (march, whole) = (new DateOnly(2027, 3, 1), new HashSet<int> { Bike });
+        var left = Forecasting.Left([new(Bike, march, 10), new(Bike, new(2027, 4, 1), 5)], new Dictionary<(int, DateOnly), decimal> { [(Bike, march)] = 3, [(Bike, new(2027, 4, 1))] = 9 }, Today, whole);
+        // 7 are left in March: 1.75, 3.5 and 5.25 round up to 2, 4 and 6. April is sold out already.
+        Assert.Equal([new(Bike, 2, new(2027, 3, 1)), new(Bike, 2, new(2027, 3, 8)), new(Bike, 2, new(2027, 3, 15)), new(Bike, 1, new(2027, 3, 22))], left);
+        // Days that have passed are left out of the running month.
+        Assert.Equal([new(Bike, 2, new(2027, 3, 15)), new(Bike, 2, new(2027, 3, 22))], Forecasting.Left([new(Bike, march, 4)], new Dictionary<(int, DateOnly), decimal>(), new(2027, 3, 10), whole));
+    }
+
+    [Fact]
+    public void The_forecast_buys_only_parts_that_take_long_and_makes_nothing()
+    {
+        var before = Planner.Run(Data(), Today);
+        var plan = Planner.Run(Data() with { Forecast = [new(Bike, 6, new(2027, 6, 1))] }, Today);
+
+        // The frame takes 70 days, so 6 are bought now. Rims and spokes take a week and can wait for the order.
+        var frame = Assert.Single(plan.Purchases, p => p.ItemId == Frame);
+        Assert.Equal([new Peg(Peg.Forecast, 6)], frame.Pegs);
+        Assert.Equal(before.Purchases.Where(p => p.ItemId != Frame).Select(p => (p.ItemId, p.Quantity)), plan.Purchases.Where(p => p.ItemId != Frame).Select(p => (p.ItemId, p.Quantity)));
+        Assert.Equal(before.Jobs.Select(j => (j.ItemId, j.Quantity, j.Start)), plan.Jobs.Select(j => (j.ItemId, j.Quantity, j.Start)));
+
+        // Too late to arrive by sea: nothing is bought for a guess that cannot come true.
+        Assert.DoesNotContain(Planner.Run(Data() with { Forecast = [new(Bike, 6, new(2027, 2, 1))] }, Today).Purchases, p => p.ItemId == Frame);
+    }
+
+    [Fact]
+    public void A_job_uses_the_parts_list_that_is_valid_when_it_starts()
+    {
+        var change = new DateOnly(2027, 2, 1);
+        var data = Data() with
+        {
+            BomLines = [new(1, Bike, Wheel, 2, 0, Today, change), new(2, Bike, Frame, 1, 0, Today, change), new(3, Wheel, Rim, 1, 0, Today, null), new(5, Bike, Wheel, 3, 0, change, null), new(6, Bike, Frame, 1, 0, change, null)],
+            Stock = new Dictionary<int, decimal> { [Frame] = 100 }, Orders = [Order(1, "SO-1", Bike, 10, new(2027, 1, 25)), Order(2, "SO-2", Bike, 10, new(2027, 3, 1))],
+        };
+        var wheels = Planner.Run(data, Today).Jobs.Where(j => j.ItemId == Wheel).SelectMany(j => j.Pegs).ToLookup(p => p.OrderNumber, p => p.Quantity);
+        Assert.Equal((20, 30), (wheels["SO-1"].Sum(), wheels["SO-2"].Sum()));
+
+        // A job that was released with the old list keeps it, even when it starts after the change.
+        var open = new OpenJob(1, "WO-1", Bike, 10, new(2027, 2, 15), new Dictionary<int, int>(), [new(Bike, 10, "Assemble", 1, 0, 0.1m, 0, 0)], false, [new(1, Bike, Wheel, 2, 0, Today, null)]);
+        Assert.Equal(20, Planner.Run(data with { Jobs = [open], Orders = [Order(2, "SO-2", Bike, 10, new(2027, 3, 1))] }, Today).Jobs.Where(j => j.ItemId == Wheel).Sum(j => j.Quantity));
+    }
+
+    [Fact]
     public void Maintenance_takes_hours_from_the_line_and_moves_the_job()
     {
         // 12 hours from Friday: 8 on Friday, the weekend is closed, 4 on Monday.

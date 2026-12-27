@@ -58,7 +58,8 @@ public static class DashboardEndpoints
             if (user.Can(Permission.InspectGoods)) AddNames("quality_waiting", false, await db.Inspections.Where(i => i.DoneOn == null).OrderBy(i => i.Id).Select(i => i.Number).ToListAsync());
             if (user.Can(Permission.ManageMaintenance)) Add("maintenance_due", false, (await MaintenanceWork.Load(db, today)).Where(w => w.Date <= soon).OrderBy(w => w.Date).Select(w => new Example(w.Name, w.NameEn)));
             if (user.Can(Permission.CreateOrders)) AddNames("quotes_expiring", false, await db.Quotes.Where(q => q.Status == QuoteStatus.Sent && q.ValidUntil >= today && q.ValidUntil <= soon).OrderBy(q => q.ValidUntil).Select(q => q.Number).ToListAsync());
-            if (user.Can(Permission.CreateInvoices)) AddNames("to_invoice", false, await db.Orders.Where(o => o.DeliveredOn != null && !db.Invoices.Any(i => i.OrderId == o.Id && i.CancellationId == null && i.Status != EDocumentStatus.Cancelled)).OrderBy(o => o.DeliveredOn).Select(o => o.Number).ToListAsync());
+            // Every despatch gets its own invoice, so a partly shipped order counts too.
+            if (user.Can(Permission.CreateInvoices)) AddNames("to_invoice", false, await db.Despatches.Where(d => d.Status != EDocumentStatus.Cancelled && !db.Invoices.Any(i => i.DespatchId == d.Id && i.Status != EDocumentStatus.Cancelled)).OrderBy(d => d.Id).Select(d => d.Order!.Number).ToListAsync());
 
             return new
             {

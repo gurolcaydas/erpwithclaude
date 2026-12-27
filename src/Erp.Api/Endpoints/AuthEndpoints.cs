@@ -9,7 +9,7 @@ namespace Erp.Api.Endpoints;
 public record LoginRequest(string Email, string Password);
 public record NewUser(string Email, string Name, Role Role, string Password);
 /// <param name="NewPassword">Empty keeps the old one.</param>
-public record UserChange(string Name, Role Role, bool Active, string? NewPassword);
+public record UserChange(string Name, Role Role, bool Active, string? NewPassword, decimal ApprovalLimitTry = 0);
 
 public static class AuthEndpoints
 {
@@ -41,7 +41,7 @@ public static class AuthEndpoints
         var users = app.MapGroup("/users").Requires(Permission.ManageUsers);
         users.MapGet("", async (ErpDb db) => new
         {
-            Users = await db.Users.OrderBy(u => u.Name).Select(u => new { u.Id, u.Email, u.Name, u.Role, u.Active }).ToListAsync(),
+            Users = await db.Users.OrderBy(u => u.Name).Select(u => new { u.Id, u.Email, u.Name, u.Role, u.Active, u.ApprovalLimitTry }).ToListAsync(),
             Roles = Permissions.ByRole.ToDictionary(r => r.Key.ToString(), r => r.Value),
             Permissions = Enum.GetValues<Permission>(),
         });
@@ -66,6 +66,8 @@ public static class AuthEndpoints
                 if (r.NewPassword.Length < 10) throw new RuleException("password_short");
                 user.PasswordHash = hasher.HashPassword(user, r.NewPassword);
             }
+            if (r.ApprovalLimitTry < 0) throw new RuleException("user_invalid");
+            user.ApprovalLimitTry = r.ApprovalLimitTry;
             (user.Name, user.Role, user.Active) = (r.Name.Trim(), r.Role, r.Active);
             await db.SaveChangesAsync();
         });

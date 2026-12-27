@@ -5,9 +5,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Erp.Api.Endpoints;
 
+/// <param name="BomVersionId">Null takes the parts list that is valid when the job starts.</param>
 /// <param name="Lines">Production line chosen for a work centre. The plan chooses where none is given.</param>
-public record NewJob(int ItemId, decimal Quantity, DateOnly Start, string MadeFor, Dictionary<int, int>? Lines = null);
-public record JobChange(decimal Quantity, DateOnly Start, string MadeFor, Dictionary<int, int>? Lines);
+public record NewJob(int ItemId, decimal Quantity, DateOnly Start, string MadeFor, Dictionary<int, int>? Lines = null, int? BomVersionId = null);
+public record JobChange(decimal Quantity, DateOnly Start, string MadeFor, Dictionary<int, int>? Lines, int? BomVersionId = null);
 public record NewTime(int EmployeeId, int WorkCenterId, DateOnly Date, decimal Hours, bool Overtime, int? ShiftId = null);
 /// <param name="Lots">Batches or serial numbers scanned for the parts. The oldest are used where nothing was scanned.</param>
 public record JobCompletion(decimal Quantity, List<int>? Lots = null);
@@ -18,12 +19,12 @@ public static class JobEndpoints
     {
         app.MapGet("/jobs", async (ErpDb db) => await db.Jobs.OrderByDescending(j => j.Id).Select(j => new
         {
-            j.Id, j.Number, j.ItemId, j.Item!.DepartmentId, j.Quantity, j.PlannedStart, j.PlannedFinish, j.MadeFor, j.Status, j.CompletedQuantity, j.CompletedOn, j.CreatedBy, j.PartsTaken,
+            j.Id, j.Number, j.ItemId, j.Item!.DepartmentId, j.Quantity, j.PlannedStart, j.PlannedFinish, j.MadeFor, j.Status, j.CompletedQuantity, j.CompletedOn, j.CreatedBy, j.PartsTaken, j.BomVersionId, BomVersion = db.BomVersions.Where(v => v.Id == j.BomVersionId).Select(v => (int?)v.Number).FirstOrDefault(),
             Hours = j.Times.Sum(t => t.Hours),
-            Steps = j.Steps.OrderBy(s => s.Sequence).Select(s => new { s.Id, s.Sequence, s.Name, s.NameEn, s.WorkCenterId, s.LineId, s.GoodQuantity, s.DoneOn, s.DoneBy }),
+            Steps = j.Steps.OrderBy(s => s.Sequence).Select(s => new { s.Id, s.Sequence, s.Name, s.NameEn, s.WorkCenterId, s.LineId, s.SupplierId, s.GoodQuantity, s.DoneOn, s.DoneBy }),
         }).AsSplitQuery().ToListAsync());
 
-        app.MapPost("/jobs", async (NewJob r, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
+        app.MapPost("/jobs", async (NewJob r, ErpDb db, PlanningService planning, BomService boms, ClaimsPrincipal user) =>
         {
             var data = await planning.Load();
             var number = $"WO-{await db.NextNumber("job_no")}";
@@ -32,21 +33,23 @@ public static class JobEndpoints
                 job.Steps.Add(new JobStep
                 {
                     Sequence = s.Sequence, Name = s.Name, NameEn = s.NameEn, WorkCenterId = s.WorkCenterId, SetupHours = s.SetupHours, RunHoursPerUnit = s.RunHoursPerUnit,
-                    SubcontractPriceTry = s.SubcontractPriceTry, SubcontractDays = s.SubcontractDays,
+                    SubcontractPriceTry = s.SubcontractPriceTry, SubcontractDays = s.SubcontractDays, SupplierId = s.SupplierId,
                 });
-            Schedule(job, data, planning.Today, r.Quantity, r.Start, r.MadeFor, r.Lines);
+            job.BomVersionId = await boms.ForJob(r.ItemId, r.BomVersionId, r.Start);
+            Schedule(job, data, planning.Today, r.Quantity, r.Start, r.MadeFor, r.Lines, await boms.Of(job));
             db.Add(job);
             await db.SaveChangesAsync();
             return new { job.Id, job.Number };
         }).Requires(Permission.CreateJobs);
 
-        app.MapPut("/jobs/{id:int}", async (int id, JobChange r, ErpDb db, PlanningService planning) =>
+        app.MapPut("/jobs/{id:int}", async (int id, JobChange r, ErpDb db, PlanningService planning, BomService boms) =>
         {
             var job = await db.Jobs.Include(j => j.Steps).SingleOrDefaultAsync(j => j.Id == id) ?? throw new NotFoundException();
             if (job.Status != JobStatus.Released) throw new RuleException("job_completed");
             if (job.PartsTaken) throw new RuleException("job_started");
             var data = await planning.Load();
-            Schedule(job, data with { Jobs = data.Jobs.Where(j => j.Id != id).ToList() }, planning.Today, r.Quantity, r.Start, r.MadeFor, r.Lines);
+            job.BomVersionId = await boms.ForJob(job.ItemId, r.BomVersionId, r.Start);
+            Schedule(job, data with { Jobs = data.Jobs.Where(j => j.Id != id).ToList() }, planning.Today, r.Quantity, r.Start, r.MadeFor, r.Lines, await boms.Of(job));
             await db.SaveChangesAsync();
         }).Requires(Permission.CreateJobs);
 
@@ -77,25 +80,30 @@ public static class JobEndpoints
         }).Requires(Permission.ReportJobs);
 
         // Hands the good pieces on to the next step. After the last one they go into stock.
-        app.MapPost("/jobs/{id:int}/steps/{stepId:int}/finish", (int id, int stepId, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, ClaimsPrincipal user) =>
-            Finish(id, stepId, r, db, planning, stock, user)).Requires(Permission.ReportJobs);
+        app.MapPost("/jobs/{id:int}/steps/{stepId:int}/finish", (int id, int stepId, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, BomService boms, ClaimsPrincipal user) =>
+            Finish(id, stepId, r, db, planning, stock, boms, user)).Requires(Permission.ReportJobs);
 
         // All remaining steps at once.
-        app.MapPost("/jobs/{id:int}/complete", (int id, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, ClaimsPrincipal user) =>
-            Finish(id, null, r, db, planning, stock, user)).Requires(Permission.ReportJobs);
+        app.MapPost("/jobs/{id:int}/complete", (int id, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, BomService boms, ClaimsPrincipal user) =>
+            Finish(id, null, r, db, planning, stock, boms, user)).Requires(Permission.ReportJobs);
 
         // Estimated against actual. Names and pay per person only for those who may see pay.
-        app.MapGet("/jobs/{id:int}/cost", async (int id, ErpDb db, PlanningService planning, ClaimsPrincipal user) =>
+        app.MapGet("/jobs/{id:int}/cost", async (int id, ErpDb db, PlanningService planning, BomService boms, ClaimsPrincipal user) =>
         {
             var job = await db.Jobs.AsNoTracking().Include(j => j.Times).Include(j => j.Steps).AsSplitQuery().SingleOrDefaultAsync(j => j.Id == id) ?? throw new NotFoundException();
             var data = await planning.Load();
+            if (await boms.Of(job) is { } version) data = BomService.With(data, version);
             var settings = await db.Settings.SingleAsync();
             var shifts = await db.Shifts.ToDictionaryAsync(s => s.Id, s => s.ExtraPayPct);
             var pay = await db.EmployeePay.Select(p => new EmployeeCost(p.EmployeeId, p.MonthlyCostTry, p.WorkedHoursPerMonth, p.ValidFrom, p.ValidTo)).ToListAsync();
             decimal subcontract = 0, going = job.Quantity;
-            foreach (var s in job.Steps.OrderBy(s => s.Sequence).Where(s => s.DoneOn is not null))
+            var sent = (await db.Subcontracts.AsNoTracking().Where(s => s.JobStep!.JobId == id && s.CancelledOn == null).ToListAsync()).ToLookup(s => s.JobStepId);
+            foreach (var s in job.Steps.OrderBy(s => s.Sequence))
             {
-                subcontract += s.SubcontractPriceTry * going;
+                // What the subcontractor really charges. The price on the stock card stands in for pieces nobody recorded.
+                subcontract += sent[s.Id].Sum(x => (x.GoodQuantity + x.ScrapQuantity) * x.UnitPrice * x.RateToTry);
+                if (s.DoneOn is null) break;
+                subcontract += s.SubcontractPriceTry * Math.Max(0, going - sent[s.Id].Sum(x => x.GoodQuantity + x.ScrapQuantity));
                 going = s.GoodQuantity!.Value;
             }
             try
@@ -121,21 +129,21 @@ public static class JobEndpoints
     }
 
     /// <summary>The planner knows when the job can really start and end and which lines are free, so ask it with the job included.</summary>
-    private static void Schedule(Job job, PlanningData data, DateOnly today, decimal quantity, DateOnly from, string madeFor, Dictionary<int, int>? lines)
+    private static void Schedule(Job job, PlanningData data, DateOnly today, decimal quantity, DateOnly from, string madeFor, Dictionary<int, int>? lines, BomVersion? version)
     {
         var item = data.Items.SingleOrDefault(i => i.Id == job.ItemId);
         if (item?.Type != ItemType.Make || quantity <= 0 || item.WholeUnits && quantity % 1 != 0) throw new RuleException("job_invalid");
         var centerOf = data.WorkCenters.SelectMany(w => w.Lines.Select(l => (Line: l.Id, Center: w.Id))).ToDictionary(x => x.Line, x => x.Center);
         if (lines is not null && lines.Any(l => centerOf.GetValueOrDefault(l.Value) != l.Key)) throw new RuleException("line_invalid");
         var steps = job.Steps.OrderBy(s => s.Sequence).Select(s => new RoutingStep(job.ItemId, s.Sequence, s.Name, s.WorkCenterId, s.SetupHours, s.RunHoursPerUnit, s.SubcontractPriceTry, s.SubcontractDays)).ToList();
-        var planned = Planner.Run(data with { Jobs = [.. data.Jobs, new OpenJob(-1, job.Number, job.ItemId, quantity, from < today ? today : from, lines, steps)] }, today).Jobs.Single(j => j.OpenJobId == -1);
+        var planned = Planner.Run(data with { Jobs = [.. data.Jobs, new OpenJob(-1, job.Number, job.ItemId, quantity, from < today ? today : from, lines, steps, false, version?.Lines.Select(l => BomService.Line(l, job.ItemId, DateOnly.MinValue, null)).ToList())] }, today).Jobs.Single(j => j.OpenJobId == -1);
         (job.Quantity, job.PlannedStart, job.PlannedFinish, job.MadeFor) = (quantity, planned.Start, planned.Finish, madeFor.Trim());
         var chosen = new Dictionary<int, int>();
         foreach (var line in planned.Stages.Select(s => s.LineId).OfType<int>()) chosen[centerOf[line]] = line;
         foreach (var s in job.Steps) s.LineId = s.WorkCenterId is { } center && chosen.TryGetValue(center, out var line) ? line : null;
     }
 
-    private static async Task Finish(int id, int? stepId, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, ClaimsPrincipal user)
+    private static async Task Finish(int id, int? stepId, JobCompletion r, ErpDb db, PlanningService planning, StockService stock, BomService boms, ClaimsPrincipal user)
     {
         var quantity = r.Quantity;
         await using var tx = await db.Database.BeginTransactionAsync();
@@ -148,24 +156,33 @@ public static class JobEndpoints
         if (stepId is not null && left.FirstOrDefault()?.Id != stepId) throw new RuleException("step_order");
         var item = (await db.Items.FindAsync(job.ItemId))!;
         if (quantity < 0 || quantity > available || item.WholeUnits && quantity % 1 != 0) throw new RuleException("job_invalid");
-        if (!job.PartsTaken) await TakeParts(job, r.Lots, planning, stock, user);
-        foreach (var s in stepId is null ? left : left.Take(1)) (s.GoodQuantity, s.DoneOn, s.DoneBy) = (quantity, planning.Today, user.DisplayName());
-        if (left.Count <= 1 || stepId is null || quantity == 0) // nothing is left to hand on when every piece was scrapped
-        {
-            if (quantity > 0) await stock.Put(item, quantity, InspectionSource.Job, job.Number, user.DisplayName());
-            (job.Status, job.CompletedQuantity, job.CompletedOn) = (JobStatus.Completed, quantity, planning.Today);
-        }
+        var ending = (stepId is null ? left : left.Take(1)).ToList();
+        var ids = ending.Select(s => s.Id).ToList();
+        if (await db.Subcontracts.AnyAsync(s => ids.Contains(s.JobStepId) && s.ClosedOn == null && s.CancelledOn == null)) throw new RuleException("subcontract_open");
+        if (!job.PartsTaken) await TakeParts(job, r.Lots, db, planning, stock, boms, user);
+        await Close(job, item, ending, quantity, planning, stock, user);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
 
+    /// <summary>Ends these steps with the same number of good pieces. After the last step they go into stock.</summary>
+    public static async Task Close(Job job, ItemRow item, IReadOnlyCollection<JobStep> steps, decimal quantity, PlanningService planning, StockService stock, ClaimsPrincipal user)
+    {
+        foreach (var s in steps) (s.GoodQuantity, s.DoneOn, s.DoneBy) = (quantity, planning.Today, user.DisplayName());
+        if (job.Steps.Any(s => s.DoneOn is null) && quantity > 0) return; // nothing is left to hand on when every piece was scrapped
+        if (quantity > 0) await stock.Put(item, quantity, InspectionSource.Job, job.Number, user.DisplayName());
+        (job.Status, job.CompletedQuantity, job.CompletedOn) = (JobStatus.Completed, quantity, planning.Today);
+    }
+
     /// <summary>Parts for the whole job leave the stock with the first step, even if some of the output is scrapped later.</summary>
-    private static async Task TakeParts(Job job, List<int>? lots, PlanningService planning, StockService stock, ClaimsPrincipal user)
+    public static async Task TakeParts(Job job, List<int>? lots, ErpDb db, PlanningService planning, StockService stock, BomService boms, ClaimsPrincipal user)
     {
         var data = await planning.Load();
         var costing = new Costing(data, planning.Today);
         var items = data.Items.ToDictionary(i => i.Id);
-        var parts = new Bom(data.BomLines, planning.Today).Components(job.ItemId).ToList();
+        var version = await boms.Of(job);
+        job.BomVersionId = version?.Id;
+        var parts = version?.Lines.OrderBy(l => l.Id).ToList() ?? [];
         await stock.CheckChosen(lots, parts.Select(p => p.ComponentId));
         foreach (var line in parts)
         {

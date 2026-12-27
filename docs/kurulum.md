@@ -42,6 +42,7 @@ Compose eklentisiyle birlikte [Docker Engine](https://docs.docker.com/engine/ins
 | Başlat | `sh start.sh` | `docker compose up --build --detach` |
 | Durdur, veriler kalsın | `sh start.sh stop` | `docker compose stop` |
 | Girilen her şeyi sil, örnek veriye dön | `sh start.sh reset` | `docker compose down -v` |
+| Girilen her şeyi sil, [kendi verileriniz](veri-tasima.md) için boş başlat | `sh start.sh empty` | [Veri taşıma](veri-tasima.md#1-örnek-fabrika-olmadan-başlatın) sayfasına bakın |
 
 **Güncelleme:** yeni ZIP'i indirip açın ve aynı şekilde başlatın. Docker verileri klasörün dışında tuttuğu için verileriniz kalır. `.env` dosyasını değiştirdiyseniz önce eskisini yeni klasöre kopyalayın. Bazı güncellemeler veritabanını geri alınamayacak biçimde değiştirir.
 
@@ -52,6 +53,7 @@ Ayarlar `.env` dosyasındadır. İlk başlatma bu dosyayı `.env.example` dosyas
 | Ayar | Anlamı |
 |---|---|
 | `DEMO_PASSWORD` | Bütün örnek kullanıcıların parolası. Yalnızca örnek veri yüklenirken kullanılır, bu yüzden değiştirmek için sıfırlamak gerekir. |
+| `START_WITH` | Örnek fabrika için `sample`, kendi verileriniz için `empty`. Yalnızca ilk başlatmada kullanılır, değiştirmek için sıfırlamak gerekir. |
 | `DB_PASSWORD` | Veritabanının parolası. İlk başlatmada kaydedilir, değiştirmek için sıfırlamak gerekir. |
 | `ERP_PORT` | `http://localhost:8080` adresindeki sayı |
 

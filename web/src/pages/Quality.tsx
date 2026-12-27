@@ -3,6 +3,7 @@ import { call, useData } from '../api'
 import { useApp, type Text } from '../app'
 import { ScanField } from '../scan'
 import type { CustomerReturn, Found, Inspection, Lot, QualityCheck, TraceNode } from '../types'
+import { usePlaces } from '../places'
 import { Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, RecordForm, Table, useAction, useHash } from '../ui'
 
 const tabs: { key: string; label: Text; page: (p: { id: number }) => React.ReactNode }[] = [
@@ -54,7 +55,8 @@ export function Inspect({ inspection: i, onClose, onDone }: { inspection: Inspec
   const [answers, setAnswers] = useState<Record<number, { measured: number | null; ok: boolean | null }>>(Object.fromEntries(i.checks.map(c => [c.id, { measured: null, ok: null }])))
   const [rejected, setRejected] = useState(0)
   const [lots, setLots] = useState<Record<number, number>>({})
-  const [v, set] = useState({ action: i.source === 'Receipt' ? 'ReturnToSupplier' : 'Scrap', note: '' })
+  const [v, set] = useState({ action: i.source === 'Receipt' ? 'ReturnToSupplier' : 'Scrap', note: '', placeId: items.get(i.itemId)?.homePlaceId ?? null })
+  const places = usePlaces()
   const total = i.lots.length > 0 ? Object.values(lots).reduce((a, b) => a + b, 0) : rejected
   const bad = i.checks.some(c => failed(c, answers[c.id]))
   const whole = items.get(i.itemId)?.wholeUnits ? 1 : 'any'
@@ -84,6 +86,7 @@ export function Inspect({ inspection: i, onClose, onDone }: { inspection: Inspec
             : <Field key={l.lotId} label={`${l.number}${l.supplierNumber && ` (${l.supplierNumber})`}`} hint={t('quality.of', { n: num(l.quantity) })}><NumberInput value={lots[l.lotId] ?? 0} max={l.quantity} step={whole} onChange={q => setLots({ ...lots, [l.lotId]: q })} /></Field>)}</div></fieldset>}
         <Fields value={v} set={set} fields={[
           { key: 'action', label: t('quality.action'), options: (i.source === 'Receipt' ? ['ReturnToSupplier', 'Scrap'] : ['Scrap']).map(a => [a, t(`quality.action.${a}` as Text)]), when: () => total > 0 },
+          { key: 'placeId', label: t('places.putOn'), optional: true, options: places.options(t('places.usual')), when: () => total < i.quantity },
           { key: 'note', label: t('money.note'), optional: total === 0 && !bad, hint: total === 0 && bad ? t('quality.whyAccept') : undefined }]} />
         <p className="full">{t('quality.summary', { n: num(i.quantity - total), m: num(total) })}</p>
       </Form>

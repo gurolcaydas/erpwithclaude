@@ -8,6 +8,7 @@ The rules behind the plan, the costs, the documents and the books. Read this bef
 - Purchases are dated as late as possible. If an order is late anyway, its other parts move to the new date too.
 - Every job, purchase and shipment is linked to the orders it serves.
 - A job passes through its product's steps in order, such as assembly line, paint shop, packaging. Each step is a sub-job on one production line, and its good pieces are handed to the next.
+- A job uses the BOM version that is valid on its start day, unless a person chooses another.
 - Every line has its own shifts and calendar. The planner uses the line that can finish first, unless a person chooses one.
 - Parts for the whole job leave the stock when its first step is finished.
 
@@ -16,12 +17,13 @@ The rules behind the plan, the costs, the documents and the books. Read this bef
 - Landed cost is goods + freight + insurance + duty + fees, depending on the delivery terms (EXW to DDP). Import KDV is shown and left out of the cost.
 - Fees are per shipment and spread over the quantity that would really be ordered.
 - Actual job cost uses hours worked and each employee's monthly cost. Finishing a job fixes its material cost at that day's prices.
+- Subcontracted work is part of the job cost: every piece that comes back is charged, spoiled ones too, at the price and exchange rate of the day it was sent.
 - Stock and time entries cannot be changed, only corrected with a new entry. Prices, BOM lines, wages and rates have validity dates.
 
 ## Orders, invoices and despatch notes
 
 - Cancelling an order, fully or partly, needs a reason. Parts bought for that order are proposed as charges. Sales can change the list, and Finance checks it before it becomes an invoice.
-- Shipping an order takes it out of stock and writes an e-İrsaliye in one step. Orders are shipped whole.
+- Shipping an order takes it out of stock and writes an e-İrsaliye in one step. An order may leave in parts: each delivery has its own e-İrsaliye and its own invoice, and the rest stays in the plan. Undoing one delivery leaves the others. What has not left yet can still be cancelled.
 - e-Fatura, e-Arşiv and e-İrsaliye files follow UBL-TR 1.2. Numbers have no gaps, and the number of a cancelled document is never used again.
 - **Nothing is sent to the tax office yet.** To connect an integrator, write a class for `IEDocumentGateway` and choose it with the setting `EDocuments:Provider`.
 - Before real use, an accountant must confirm the KDV rates (also on cancellation charges), the document series and the export details.
@@ -32,6 +34,40 @@ The rules behind the plan, the costs, the documents and the books. Read this bef
 - A payment can settle several invoices, part of one, or one in another currency. What is left stays as an advance.
 - Payments are never changed or deleted, only cancelled with a reason. The invoices they settled open again.
 - These are records. Nothing here moves money at a bank.
+
+## Warehouses, shelves and counts
+
+- Every piece lies in one place: a shelf, or "no shelf" in a warehouse. The plan looks at the total stock, not at the place.
+- Received and finished goods go to the usual place of the item. Goods are taken from there first, and batches oldest first.
+- A transfer changes only the place. It has a number and appears in the stock movements. It does not write an official e-İrsaliye.
+- A count compares what was counted with the record at the moment of counting. Finishing it enters the differences. If stock moved from that place afterwards so that the difference no longer fits, the line must be counted again. Lines left empty do not change.
+- A warehouse or shelf can only be closed when it is empty.
+
+## Subcontracting (fason)
+
+- Only the step whose turn it is can be sent out, in one or several parts. If it is the first step, the parts leave the stock when the work is sent.
+- Pieces at the subcontractor belong to the job. The step is done when all of them are back.
+- What came back waits under Money owed for the subcontractor's invoice.
+- The printed slip is not an official document. An e-İrsaliye for the goods must be issued separately.
+
+## BOM versions
+
+- A version is a full parts list with a first day. It ends the day before the next one starts.
+- Changing a part of a version that was used, or that has begun before today, starts a new version from today. Jobs that exist keep theirs.
+- A version nobody used and that has not begun before today can be changed or deleted. New versions start today or later.
+
+## Purchase requests and approvals
+
+- A request lists parts. Suppliers' offers are compared by landed cost and by arrival if ordered today. An offer must cover every part of the request.
+- The company sets the amount from which purchases need approval. Empty means never. Below it, buyers order freely.
+- From that amount on, the goods value in TRY must be within the approval limit of the person who decides. A buyer whose own limit is enough needs nobody else. Administrators have no limit.
+- An offer past its last day cannot be chosen or ordered. Every decision stays on record.
+
+## Sales forecast
+
+- The forecast of a month includes the orders of that month. Orders use it up, so nothing is counted twice.
+- For what is left, the plan proposes only bought parts whose lead time, transport and customs together take at least as long as the company's limit (30 days unless changed), and only if they can still arrive in time. It makes no jobs.
+- Customer orders always come before the forecast.
 
 ## Quality, batch and serial numbers, returns
 
@@ -62,6 +98,14 @@ The rules behind the plan, the costs, the documents and the books. Read this bef
 - Closing a month works out materials used, cost of production and of sales, currency differences, KDV and advances, then locks the month. Stock is valued at the calculated cost of the last day.
 - Wages, depreciation, rent and bank costs are typed by hand.
 - **These are not official books.** There is no e-Defter and no year-end closing, and entry numbers are not official journal numbers. An accountant must confirm the accounts and the method before real use.
+
+## Excel import
+
+- One file is all or nothing: with one problem, nothing is saved. The preview does the full work and takes it back, so it shows what will happen.
+- Known codes are updated, new ones added, nothing is deleted. An empty cell keeps the present value.
+- Stock is loaded as a count, so the difference becomes a stock movement. A changed price ends the old one and starts a new one. Changed parts lists get a new version from today when the present one was in use, as on the screens.
+- A number typed as text that can be read in two ways, such as `1.250`, is refused, not guessed.
+- Only administrators can import. [How to move your data](migrate.md)
 
 ## Barcodes
 

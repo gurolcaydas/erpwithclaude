@@ -1,7 +1,11 @@
 namespace Erp.Core;
 
 /// <summary>Links a supply to the customer order it serves. A null order means safety stock.</summary>
-public sealed record Peg(string? OrderNumber, decimal Quantity);
+public sealed record Peg(string? OrderNumber, decimal Quantity)
+{
+    /// <summary>Stands in for an order number when something is bought for expected sales.</summary>
+    public const string Forecast = "FORECAST";
+}
 
 /// <param name="OpenJobId">Set when the job is already released; null when it is only proposed.</param>
 /// <param name="Stages">Where the job is, and when, in the order of its steps.</param>
@@ -65,7 +69,7 @@ public sealed record Plan(
 /// everything above it. The plan runs twice: the second pass aims at the dates the first pass found achievable,
 /// so when an order is late anyway its other parts are not bought early and left waiting in the warehouse.
 /// Each job goes to the line where it fits best at that moment, unless a person chose the line. How busy a line is
-/// is reported but does not move dates.
+/// is reported but does not move dates. Expected sales come last: they use what is left over and only buy parts with a long lead time.
 /// </summary>
 public sealed class Planner
 {
@@ -89,6 +93,7 @@ public sealed class Planner
     private readonly Scenario _scenario;
     private readonly WorkCalendar _calendar;
     private readonly Bom _bom;
+    private readonly Dictionary<DateOnly, Bom> _boms = [];
     private readonly Dictionary<int, Item> _items;
     private readonly Dictionary<int, WorkCenter> _workCenters;
     private readonly Dictionary<int, WorkCalendar> _lineCalendars;
@@ -139,6 +144,7 @@ public sealed class Planner
             outcomes.Add((order, ship.AddDays(order.DeliveryDays), ready.Cause));
         }
         ReplenishSafetyStock();
+        BuyForForecast();
 
         var extraCosts = ExtraCostByOrder();
         var costing = new Costing(_data, _today, _scenario.ExchangeRateChangePct);
@@ -251,7 +257,7 @@ public sealed class Planner
         var start = Max(earliestStart, latestStart);
         DelayCause? cause = null;
         var used = new List<(int ItemId, decimal Quantity)>();
-        foreach (var line in open is { PartsTaken: true } ? [] : _bom.Components(item.Id))
+        foreach (var line in open is { PartsTaken: true } ? [] : open?.Components ?? BomOn(Max(_today, latestStart)).Components(item.Id))
         {
             var component = _items[line.ComponentId];
             var needed = Rounded(component, quantity * line.Quantity * (1 + line.ScrapPct / 100));
@@ -271,6 +277,9 @@ public sealed class Planner
         foreach (var (itemId, qty) in used) _movements.Add((itemId, start, -qty));
         return supply;
     }
+
+    /// <summary>A job uses the BOM version that is valid when it starts, not the one valid today.</summary>
+    private Bom BomOn(DateOnly date) => _boms.TryGetValue(date, out var bom) ? bom : _boms[date] = new Bom(_data.BomLines, date);
 
     private DateOnly NewPurchaseAvailable(Item item, DateOnly orderDate) =>
         _calendar.NextWorkingDay(orderDate.AddDays(ReplenishmentDays(item)));
@@ -389,6 +398,50 @@ public sealed class Planner
         }
     }
 
+    /// <summary>
+    /// Expected sales take what no order needs, above the safety stock, and buy only parts with a long lead time.
+    /// They release no jobs and load no line, because nobody has ordered yet. If a part can no longer arrive in time it is left out:
+    /// that sale can only be made from stock.
+    /// </summary>
+    private void BuyForForecast()
+    {
+        if (_data.Forecast.Count == 0) return;
+        var reserve = _data.Items.ToDictionary(i => i.Id, i => Math.Max(0, i.SafetyStock - _supplies[i.Id].SelectMany(s => s.Pegs).Where(p => p.OrderNumber is null).Sum(p => p.Quantity)));
+        void Expect(Item item, decimal quantity, DateOnly neededBy)
+        {
+            var left = Rounded(item, quantity);
+            var used = 0m;
+            void Use(Supply supply, decimal most)
+            {
+                var take = Math.Min(most, Math.Min(left, supply.Free));
+                if (take <= 0) return;
+                Take(supply, take, neededBy, Peg.Forecast);
+                (left, used) = (left - take, used + take);
+            }
+            var spare = _supplies[item.Id].Sum(s => s.Free) - reserve[item.Id];
+            foreach (var supply in _supplies[item.Id].Where(s => s.Free > 0 && s.Available <= neededBy).OrderBy(s => s.Available).ToList())
+            {
+                var before = used;
+                Use(supply, spare);
+                spare -= used - before;
+            }
+            if (left > 0 && item.Type == ItemType.Buy)
+            {
+                if (ReplenishmentDays(item) >= _data.ForecastLeadDays && NewPurchaseAvailable(item, _today) <= neededBy)
+                    Use(Buy(item, _data.Supply.GetValueOrDefault(item.Id)?.OrderQuantity(left) ?? left, neededBy, [item.Code]), left);
+            }
+            else if (left > 0)
+            {
+                var steps = _routing[item.Id].ToList();
+                var start = LatestStart(steps, left, ChooseLines(steps, left, neededBy, null, null), neededBy);
+                if (start >= _today)
+                    foreach (var line in BomOn(start).Components(item.Id)) Expect(_items[line.ComponentId], left * line.Quantity * (1 + line.ScrapPct / 100), start);
+            }
+            if (used > 0) _movements.Add((item.Id, neededBy, -used));
+        }
+        foreach (var f in _data.Forecast.OrderBy(f => f.Date)) Expect(_items[f.ItemId], f.Quantity, f.Date);
+    }
+
     private Dictionary<string, decimal> ExtraCostByOrder()
     {
         var result = new Dictionary<string, decimal>();
@@ -396,7 +449,7 @@ public sealed class Planner
         {
             if (supply.Shipment is not { } shipment) continue;
             var extra = shipment.ExtraCostTry + (_scenario.ShipmentExtraCostTry?.GetValueOrDefault(shipment.Id) ?? 0);
-            var pegs = Pegs(supply).Where(p => p.OrderNumber is not null).ToList();
+            var pegs = Pegs(supply).Where(p => p.OrderNumber is not (null or Peg.Forecast)).ToList();
             if (extra == 0 || pegs.Count == 0) continue;
             var total = pegs.Sum(p => p.Quantity);
             foreach (var peg in pegs)

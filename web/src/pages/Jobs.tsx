@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
 import { LotPicker } from '../scan'
-import type { BomNode, Card, Job, Lot, JobCostSide, PlannedJob, PlanResponse } from '../types'
+import type { BomNode, BomVersion, Card, Job, Lot, JobCostSide, PlannedJob, PlanResponse } from '../types'
 import { Confirm, Dialog, Field, Fields, Form, ItemName, Loading, NumberInput, Table } from '../ui'
 import { useProducts } from './Orders'
 import { pegText } from './Supply'
 
-type Draft = { id?: number; number?: string; itemId: number; quantity: number; start: string; madeFor: string; lines: Record<number, number> }
+type Draft = { id?: number; number?: string; itemId: number; quantity: number; start: string; madeFor: string; lines: Record<number, number>; bomVersionId?: number | null }
 
 export function useLines() {
   const { meta, named } = useApp()
@@ -52,12 +52,12 @@ export function JobsPage() {
           const p = planned.get(j.id)
           const next = j.steps.find(s => !s.doneOn)
           return (
-            <tr key={j.id}><td><b>{j.number}</b><small>{j.madeFor || t('stock')}</small></td><td><ItemName id={j.itemId} /></td><td className="n">{num(j.quantity)}</td>
+            <tr key={j.id}><td><b>{j.number}</b><small>{j.madeFor || t('stock')}</small>{j.bomVersion && <small>{t('versions.n', { n: j.bomVersion })}</small>}</td><td><ItemName id={j.itemId} /></td><td className="n">{num(j.quantity)}</td>
               <td><ol className="steps">{j.steps.map(s => <li key={s.id} className={s.doneOn ? 'done' : s === next ? 'now' : ''}>{named(s)}<small>{s.workCenterId ? names.line(s.lineId) || names.center(s.workCenterId) : t('jobs.outside')}{s.doneOn && ` · ${t('jobs.stepDone', { n: num(s.goodQuantity!), d: shortDate(s.doneOn) })}`}</small></li>)}</ol></td>
               <td>{date(p?.start ?? j.plannedStart)}{p?.waitingFor && <small className="late">{t('jobs.waiting', { n: p.waitingFor })}</small>}</td><td>{date(p?.finish ?? j.plannedFinish)}</td>
               <td className="n">{num(j.hours)} {t('hours')}</td>
               <td className="n"><div className="buttons wrap">{files(j)}
-                {can('ReportJobs') && <><button onClick={() => setTiming(j)}>{t('jobs.time')}</button><button className="primary" onClick={() => setFinishing(j)}>{t(j.steps.length > 1 ? 'jobs.finishStep' : 'jobs.finish')}</button></>}
+                {can('ReportJobs') && <><button onClick={() => setTiming(j)}>{t('jobs.time')}</button>{next && !next.workCenterId && can('ManageSubcontracting') && <a href="#/subcontract">{t('nav.subcontract')}</a>}<button className="primary" onClick={() => setFinishing(j)}>{t(j.steps.length > 1 ? 'jobs.finishStep' : 'jobs.finish')}</button></>}
                 {can('ViewCosts') && <button onClick={() => setCosting(j)}>{t('jobs.cost')}</button>}
                 {can('CreateJobs') && !j.partsTaken && <><button onClick={() => setDraft({ ...j, start: j.plannedStart, lines: linesOf(j.steps) })}>{t('edit')}</button><button onClick={() => setStopping(j)}>{t('jobs.stop')}</button></>}</div></td></tr>
           )
@@ -67,7 +67,7 @@ export function JobsPage() {
       <Table head={[t('start'), t('product'), '#' + t('quantity'), t('jobs.path'), t('finish'), t('for'), '']}>
         {proposed.map(j => (
           <tr key={j.reference}><td>{date(j.start)}{j.waitingFor && <small className="late">{t('jobs.waiting', { n: j.waitingFor })}</small>}</td><td><ItemName id={j.itemId} /></td>
-            <td className="n">{num(j.quantity)}</td><td>{j.stages.map((s, i) => <small key={i}><b>{s.lineId ? names.line(s.lineId) : t('jobs.outside')}</b> {shortDate(s.from)}{s.to !== s.from && ` – ${shortDate(s.to)}`}</small>)}</td><td>{date(j.finish)}</td><td>{pegText(j.pegs, t('stock'))}</td>
+            <td className="n">{num(j.quantity)}</td><td>{j.stages.map((s, i) => <small key={i}><b>{s.lineId ? names.line(s.lineId) : t('jobs.outside')}</b> {shortDate(s.from)}{s.to !== s.from && ` – ${shortDate(s.to)}`}</small>)}</td><td>{date(j.finish)}</td><td>{pegText(j.pegs, t('stock'), t('forecast.tag'))}</td>
             <td className="n">{can('CreateJobs') && <button onClick={() => release(j)}>{t('jobs.release')}</button>}</td></tr>
         ))}
       </Table>
@@ -87,11 +87,12 @@ export function JobsPage() {
 }
 
 function JobForm({ draft, onClose, onDone }: { draft: Draft; onClose: () => void; onDone: () => void }) {
-  const { t, items, meta, named } = useApp()
+  const { t, items, meta, named, date } = useApp()
   const names = useLines()
   const products = useProducts()
   const [v, set] = useState(draft)
   const card = useData<Card>(v.itemId ? `/items/${v.itemId}/card` : null)
+  const versions = useData<BomVersion[]>(v.itemId ? `/items/${v.itemId}/bom-versions` : null)
   const centers = [...new Set(card.data?.steps.map(s => s.workCenterId).filter(c => c !== null))]
   const save = () => {
     const body = { ...v, lines: Object.fromEntries(Object.entries(v.lines).filter(([, line]) => line)) }
@@ -103,6 +104,8 @@ function JobForm({ draft, onClose, onDone }: { draft: Draft; onClose: () => void
         <Fields value={v} set={set} fields={[
           { key: 'itemId', label: t('product'), options: products(v.itemId).filter(([id]) => (draft.itemId ? id === draft.itemId : items.get(id)?.type === 'Make')) },
           { key: 'quantity', label: t('quantity'), type: 'number' }, { key: 'start', label: t('jobs.earliest'), type: 'date' }, { key: 'madeFor', label: t('for'), hint: t('jobs.madeForHint'), optional: true }]} />
+        {(versions.data?.length ?? 0) > 1 && <Field label={t('items.bom')}><select value={v.bomVersionId ?? ''} onChange={e => set({ ...v, bomVersionId: Number(e.target.value) || null })}><option value="">{t('versions.byDate')}</option>
+          {versions.data!.map(x => <option key={x.id} value={x.id}>{t('versions.n', { n: x.number })} · {date(x.validFrom)}{x.note && ` · ${x.note}`}</option>)}</select></Field>}
         {centers.map(id => <Field key={id} label={names.center(id)}>
           <select value={v.lines[id] ?? ''} onChange={e => set({ ...v, lines: { ...v.lines, [id]: Number(e.target.value) } })}><option value="">{t('jobs.anyLine')}</option>
             {meta.workCenters.find(w => w.id === id)?.lines.filter(l => l.active || l.id === v.lines[id]).map(l => <option key={l.id} value={l.id}>{named(l)}</option>)}</select></Field>)}
@@ -143,7 +146,7 @@ export function Finish({ job, onClose, onDone }: { job: Job; onClose: () => void
   const [everything, setEverything] = useState(left.length <= 1)
   const next = left[1]
   // Parts leave the stock with the first step, so their numbers are asked then.
-  const bom = useData<{ tree: BomNode }>(job.partsTaken ? null : `/items/${job.itemId}/bom`)
+  const bom = useData<{ tree: BomNode }>(job.partsTaken ? null : `/items/${job.itemId}/bom${job.bomVersionId ? `?versionId=${job.bomVersionId}` : ''}`)
   const numbered = bom.data?.tree.components.filter(c => items.get(c.itemId)?.tracking !== 'None').map(c => c.itemId) ?? []
   const [lots, setLots] = useState<Lot[]>([])
   return (

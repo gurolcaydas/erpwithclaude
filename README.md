@@ -4,7 +4,7 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 
 **This is a prototype.** It runs on your own computer with an invented bicycle factory as sample data. It is not ready for real business data or for the internet.
 
-[Screenshots](docs/screenshots.md) · [Installation](docs/install.md) · [Kurulum (Türkçe)](docs/kurulum.md) · [Rules](docs/rules.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Screenshots](docs/screenshots.md) · [Installation](docs/install.md) · [Kurulum (Türkçe)](docs/kurulum.md) · [Moving your data](docs/migrate.md) · [Veri taşıma (Türkçe)](docs/veri-tasima.md) · [Rules](docs/rules.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ![A late shipment: the orders and jobs that move, and the lost margin](docs/images/late-material.png)
 
@@ -15,11 +15,13 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 | Dashboard | What needs attention for your role, next deliveries and shipments, busy and free lines |
 | Sales | Quotes that become orders, prices per customer, currency and quantity, cancellation charges |
 | Planning | Products made of sub-parts at any depth. Materials are ordered as late as possible, and a late shipment shows which orders it moves |
-| Production | Jobs that pass from line to paint shop to packaging, shifts per line, a calendar of busy and free weeks, machine maintenance |
-| Supply | Several suppliers per part with dated price lists, lead times, sea and air freight, customs duty and fees, purchase orders as PDF or Word |
+| Production | Jobs that pass from line to paint shop to packaging, shifts per line, a calendar of busy and free weeks, work sent to subcontractors, BOM versions, machine maintenance |
+| Supply | Several suppliers per part with dated price lists, lead times, sea and air freight, customs duty and fees, purchase orders as PDF or Word, offers from several suppliers with approval limits, a sales forecast for parts that take long |
+| Stock | Warehouses and shelves, transfers, stock counts, orders shipped in parts |
 | Quality | Checks, batch and serial numbers, customer returns, barcode labels and scanning |
 | Customers | Contacts, notes, follow-ups and tickets |
 | Money | Invoices, payments, what is owed, job costs, suggested entries on the Turkish chart of accounts |
+| Your own data | Departments, suppliers, parts, bills of materials, prices and stock from one Excel file, checked before it is saved |
 | Control | Nine roles with their own permissions, and a log of every sign-in and change |
 
 | Production calendar | Bill of materials | Accounting |
@@ -48,13 +50,15 @@ On Windows, or if a step fails, follow the [installation guide](docs/install.md)
 2. In **Production calendar**, see which lines are busy and whether Saturday work would help.
 3. Sign in as another role to see how the permissions differ: `sales@`, `planning@`, `production@`, `supplychain@`, `warehouse@`, `quality@`, `maintenance@` or `finance@demo.local`, all with the same password.
 
+To try it with your own factory, start it without the sample data and load an Excel file: see [Moving your data](docs/migrate.md).
+
 ## Before real use
 
 - **An accountant must check it:** KDV rates, document series, export details, return invoices, the accounts and the closing method. The books here are not official books.
 - **Nothing is sent to the tax office.** e-Fatura and e-İrsaliye files are prepared, but no integrator is connected.
 - **It has no protection for the internet yet:** no https, backups or password reset.
 
-Also missing: e-Defter, year-end closing, payroll, a customer portal, partial deliveries, stock locations, and sending email from the software (it opens your own email program). Religious holidays are entered by hand each year under Records.
+Also missing: e-Defter, year-end closing, payroll, a customer portal, official e-İrsaliye for transfers and subcontracting, and sending email from the software (it opens your own email program). Religious holidays are entered by hand each year under Records.
 
 ## How it is built
 

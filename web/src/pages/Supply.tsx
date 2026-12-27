@@ -1,15 +1,19 @@
 import { useState } from 'react'
 import { call, useData } from '../api'
 import { useApp } from '../app'
-import type { Impact, Option, PlannedPurchase, PlanResponse, Purchase, Shipment, SupplierPart } from '../types'
+import type { Impact, Option, PlannedPurchase, PlanResponse, Purchase, RequestState, Shipment, SupplierPart } from '../types'
+import { usePlaces } from '../places'
 import { Confirm, Dialog, Field, Form, ItemName, Loading, NumberInput, Table, useAction } from '../ui'
 
-export const pegText = (pegs: { orderNumber: string | null }[], stock: string) => pegs.map(p => p.orderNumber ?? stock).join(', ')
+/** The number the planner gives to what is bought for the sales forecast. */
+export const FORECAST = 'FORECAST'
+export const pegText = (pegs: { orderNumber: string | null }[], stock: string, forecast = '') => [...new Set(pegs.map(p => (p.orderNumber === FORECAST ? forecast : p.orderNumber ?? stock)))].filter(x => x).join(', ')
 
 export function SupplyPage() {
   const { t, date, num, can, unit, items, dynamic, reloadItems } = useApp()
   const plan = useData<PlanResponse>('/plan')
   const purchases = useData<Purchase[]>('/purchases')
+  const requests = useData<RequestState>('/purchase-requests')
   const [picked, setPicked] = useState<string[]>([])
   const [comparing, setComparing] = useState<PlannedPurchase>()
   const [moving, setMoving] = useState<Shipment>()
@@ -19,23 +23,35 @@ export function SupplyPage() {
   const action = useAction()
   if (!plan.data || !purchases.data) return <Loading error={plan.error ?? purchases.error} />
   const proposals = plan.data.plan.purchases
-  const refresh = () => { plan.reload(); purchases.reload(); reloadItems(); setPicked([]); setComparing(undefined); setMoving(undefined); setReceiving(undefined); setCancelling(undefined) }
+  const refresh = () => { plan.reload(); purchases.reload(); reloadItems(); setPicked([]); setComparing(undefined); setMoving(undefined); setReceiving(undefined); setCancelling(undefined); requests.reload() }
 
-  const order = async (list: PlannedPurchase[]) => {
-    const parts = await Promise.all(list.map(async p => (await call<{ suppliers: SupplierPart[] }>('GET', `/items/${p.itemId}/card`)).suppliers.find(s => s.preferred)))
-    const first = parts[0]
-    if (!first || parts.some(p => p?.supplierId !== first.supplierId || p.preferredRouteId !== first.preferredRouteId)) throw new Mixed()
+  const asked = (itemId: number) => requests.data?.requests.filter(r => ['Open', 'Waiting', 'Approved'].includes(r.status) && r.lines.some(l => l.itemId === itemId)).map(r => r.number) ?? []
+  const together = (list: PlannedPurchase[]) => {
     const lines = new Map<number, { itemId: number; quantity: number; for: { orderNumber: string | null; quantity: number }[] }>()
     for (const p of list) {
       const old = lines.get(p.itemId)
       lines.set(p.itemId, { itemId: p.itemId, quantity: (old?.quantity ?? 0) + p.quantity, for: [...(old?.for ?? []), ...p.pegs] })
     }
-    await call('POST', '/purchases', { supplierId: first.supplierId, routeId: first.preferredRouteId, lines: [...lines.values()] })
+    return [...lines.values()]
+  }
+  const chosen = () => proposals.filter(p => picked.includes(p.reference))
+  // Asks for quotes instead of ordering from the price list.
+  const request = () => action.run(async () => {
+    const list = chosen()
+    await call('POST', '/purchase-requests', { neededBy: list.map(p => p.available).sort()[0], reason: t('requests.fromPlan'), lines: together(list) })
+    location.hash = '#/requests'
+  })
+
+  const order = async (list: PlannedPurchase[]) => {
+    const parts = await Promise.all(list.map(async p => (await call<{ suppliers: SupplierPart[] }>('GET', `/items/${p.itemId}/card`)).suppliers.find(s => s.preferred)))
+    const first = parts[0]
+    if (!first || parts.some(p => p?.supplierId !== first.supplierId || p.preferredRouteId !== first.preferredRouteId)) throw new Mixed()
+    await call('POST', '/purchases', { supplierId: first.supplierId, routeId: first.preferredRouteId, lines: together(list) })
     refresh()
   }
   const createPicked = () => action.run(async () => {
     setMixed(false)
-    try { await order(proposals.filter(p => picked.includes(p.reference))) } catch (e) { if (e instanceof Mixed) setMixed(true); else throw e }
+    try { await order(chosen()) } catch (e) { if (e instanceof Mixed) setMixed(true); else throw e }
   })
 
   const isOpen = (po: Purchase) => po.lines.some(l => l.shipments.some(s => !s.arrivedOn && !s.cancelledOn))
@@ -72,19 +88,20 @@ export function SupplyPage() {
       <div className="title"><h1>{t('supply.title')}</h1></div>
       {can('ViewPurchasePrices') && <Expiring />}
       <div className="title"><h2>{t('supply.proposed')}</h2>
-        {can('CreatePurchases') && <button className="primary" disabled={!picked.length || action.busy} onClick={createPicked}>{t('supply.createSelected', { n: picked.length })}</button>}</div>
+        <span className="buttons">{(can('RequestPurchases') || can('CreatePurchases')) && <button disabled={!picked.length || action.busy} onClick={request}>{t('requests.askSelected', { n: picked.length })}</button>}
+          {can('CreatePurchases') && <button className="primary" disabled={!picked.length || action.busy} onClick={createPicked}>{t('supply.createSelected', { n: picked.length })}</button>}</span></div>
       <p className="muted">{t('supply.proposedHint')}</p>
       {mixed && <p className="problem" role="alert">{t('supply.oneSupplier')}</p>}
       {action.problem}
       <Table head={['', t('supply.orderBy'), t('product'), '#' + t('quantity'), t('supply.arrives'), t('for'), '']}>
         {proposals.map(p => (
           <tr key={p.reference}>
-            <td>{can('CreatePurchases') && <input type="checkbox" aria-label={p.itemCode} checked={picked.includes(p.reference)} onChange={e => setPicked(e.target.checked ? [...picked, p.reference] : picked.filter(x => x !== p.reference))} />}</td>
+            <td>{(can('RequestPurchases') || can('CreatePurchases')) && <input type="checkbox" aria-label={p.itemCode} checked={picked.includes(p.reference)} onChange={e => setPicked(e.target.checked ? [...picked, p.reference] : picked.filter(x => x !== p.reference))} />}</td>
             <td>{p.urgent ? <span className="tag warn">{t('supply.today')}</span> : date(p.orderDate)}</td>
             <td><ItemName id={p.itemId} /></td>
             <td className="n">{num(p.quantity)} {unit(items.get(p.itemId)!.stockUnit)}</td>
             <td>{date(p.available)}</td>
-            <td>{pegText(p.pegs, t('stock'))}</td>
+            <td>{pegText(p.pegs, t('stock'))}{/* What is left of a lot bought for orders may cover some forecast too, but the order is not for it. */ p.pegs.length > 0 && p.pegs.every(x => x.orderNumber === FORECAST) && <span className="tag">{t('forecast.tag')}</span>}{asked(p.itemId).map(n => <small key={n}><a href="#/requests">{t('requests.already', { n })}</a></small>)}</td>
             <td className="n">{can('ViewPurchasePrices') && <button onClick={() => setComparing(p)}>{t('supply.compare')}</button>}</td>
           </tr>
         ))}
@@ -200,6 +217,8 @@ export function ImpactView({ impact }: { impact: Impact }) {
 export function Receive({ shipment, itemId, onClose, onDone }: { shipment: Shipment; itemId: number; onClose: () => void; onDone: () => void }) {
   const { t, items, lang } = useApp()
   const item = items.get(itemId)!
+  const places = usePlaces()
+  const [placeId, setPlace] = useState(item.homePlaceId)
   const [supplierLot, setSupplierLot] = useState('')
   const [received, setReceived] = useState(false)
   const open = shipment.quantity - shipment.receivedQuantity
@@ -211,9 +230,10 @@ export function Receive({ shipment, itemId, onClose, onDone }: { shipment: Shipm
   )
   return (
     <Dialog title={`${t('supply.receive')}: ${shipment.reference}`} onClose={onClose}>
-      <Form submit={t('supply.receive')} onSubmit={async () => { await call('POST', `/shipments/${shipment.id}/receive`, { quantity, supplierLot }); if (item.tracking === 'None') onDone(); else setReceived(true) }}>
+      <Form submit={t('supply.receive')} onSubmit={async () => { await call('POST', `/shipments/${shipment.id}/receive`, { quantity, supplierLot, placeId }); if (item.tracking === 'None') onDone(); else setReceived(true) }}>
         <Field label={t('quantity')}><NumberInput value={quantity} max={open} onChange={setQuantity} /></Field>
         {item.tracking !== 'None' && <Field label={t('lots.supplierNumber')} hint={t('lots.supplierHint')}><input value={supplierLot} onChange={e => setSupplierLot(e.target.value)} /></Field>}
+        {!item.inspect && <Field label={t('places.putOn')}><select value={placeId ?? ''} onChange={e => setPlace(Number(e.target.value) || null)}>{places.options(t('places.usual')).map(([id, label]) => <option key={id ?? 0} value={id ?? ''}>{label}</option>)}</select></Field>}
         {item.inspect && <p className="full muted">{t('quality.willHold')}</p>}
       </Form>
     </Dialog>

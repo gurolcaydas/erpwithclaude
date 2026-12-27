@@ -18,7 +18,14 @@ public sealed record PlanningData(
     IReadOnlyList<OrderDemand> Orders,
     IReadOnlySet<DateOnly> Holidays,
     IReadOnlySet<DateOnly> WorkingSaturdays,
-    decimal OverheadPct);
+    decimal OverheadPct)
+{
+    /// <summary>What we expect to sell on top of the orders. It only makes the plan buy parts with a long lead time.</summary>
+    public IReadOnlyList<ForecastDemand> Forecast { get; init; } = [];
+
+    /// <summary>Parts that take at least this many calendar days are bought for the forecast. The others wait for a real order.</summary>
+    public int ForecastLeadDays { get; init; } = 30;
+}
 
 /// <param name="PurchaseToStock">Stock units in one purchase unit, e.g. 1.25 metres of tube per kg.</param>
 /// <param name="WeightKg">Shipping weight of one stock unit, for freight.</param>
@@ -89,8 +96,10 @@ public sealed record OpenShipment(int Id, string Reference, int ItemId, decimal 
 /// <param name="Lines">The line chosen for a work centre. The plan chooses where nothing is given.</param>
 /// <param name="StepsLeft">The sub-jobs not finished yet. Null means all steps of the product.</param>
 /// <param name="PartsTaken">The parts have left the stock already.</param>
+/// <param name="Components">The parts of the BOM version the job was released with. Null means the one valid when it starts.</param>
 public sealed record OpenJob(int Id, string Reference, int ItemId, decimal Quantity, DateOnly PlannedStart,
-    IReadOnlyDictionary<int, int>? Lines = null, IReadOnlyList<RoutingStep>? StepsLeft = null, bool PartsTaken = false);
+    IReadOnlyDictionary<int, int>? Lines = null, IReadOnlyList<RoutingStep>? StepsLeft = null, bool PartsTaken = false,
+    IReadOnlyList<BomLine>? Components = null);
 
 /// <param name="DeliveryDays">Calendar days from our door to the customer. The dates are arrival dates.</param>
 public sealed record OrderDemand(

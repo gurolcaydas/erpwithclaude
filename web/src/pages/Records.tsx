@@ -3,6 +3,7 @@ import { call, useData } from '../api'
 import { useApp, type Text } from '../app'
 import { allTerms, type Customer, type Department, type Employee, type Line, type Route, type Shift, type Supplier, type WorkCenter } from '../types'
 import { SalesPrices } from '../prices'
+import { Import } from './Import'
 import { Loading, RecordForm, Table, useAction, type FieldSpec } from '../ui'
 
 const tabs: { key: string; label: Text; needs: string[]; page: () => React.ReactNode }[] = [
@@ -15,6 +16,7 @@ const tabs: { key: string; label: Text; needs: string[]; page: () => React.React
   { key: 'employees', label: 'records.employees', needs: ['ViewPay'], page: Employees },
   { key: 'rates', label: 'records.rates', needs: ['ManageRates'], page: Rates },
   { key: 'company', label: 'records.company', needs: ['ManageCompany'], page: Company },
+  { key: 'import', label: 'import.title', needs: ['ImportData'], page: Import },
 ]
 
 export function RecordsPage() {
@@ -247,7 +249,7 @@ function Rates() {
 
 interface CompanyDetails {
   companyName: string; taxNumber: string; taxOffice: string; street: string; district: string; city: string; postalCode: string; email: string; overheadPct: number; overtimePct: number
-  invoiceProfile: string; invoiceSeries: string; archiveSeries: string; despatchSeries: string
+  invoiceProfile: string; invoiceSeries: string; archiveSeries: string; despatchSeries: string; approvalFromTry: number | null; forecastLeadDays: number
 }
 
 function Company() {
@@ -260,12 +262,13 @@ function Company() {
     { key: 'city', label: t('city') }, { key: 'postalCode', label: t('customer.postalCode') }, { key: 'email', label: t('email'), type: 'email', optional: true }, { key: 'overheadPct', label: t('company.overhead'), type: 'number' }, { key: 'overtimePct', label: t('company.overtime'), type: 'number' },
     { key: 'invoiceProfile', label: t('company.profile'), options: [['TICARIFATURA', t('company.commercial')], ['TEMELFATURA', t('company.basic')]] },
     { key: 'invoiceSeries', label: t('company.invoiceSeries') }, { key: 'archiveSeries', label: t('company.archiveSeries') }, { key: 'despatchSeries', label: t('company.despatchSeries') },
+    { key: 'approvalFromTry', label: t('company.approvalFrom'), type: 'number', hint: t('company.approvalHint') }, { key: 'forecastLeadDays', label: t('company.forecastDays'), type: 'number', step: 1, hint: t('company.forecastHint') },
   ]
   return (
     <>
       <Heading text={t('records.company')} add={t('edit')} onAdd={() => e.edit(data)} />
       <dl>{fields.map(f => <div key={f.key}><dt>{f.label}</dt><dd>{f.options ? f.options.find(o => o[0] === data[f.key])?.[1] : String(data[f.key]) || '–'}</dd></div>)}</dl>
-      {e.open && <RecordForm title={t('records.company')} start={e.open} fields={fields} onClose={e.close} onDone={e.done} save={v => call('PUT', '/company', v)} />}
+      {e.open && <RecordForm title={t('records.company')} start={{ ...e.open, approvalFromTry: e.open.approvalFromTry ?? 0 }} fields={fields} onClose={e.close} onDone={e.done} save={v => call('PUT', '/company', { ...v, approvalFromTry: v.approvalFromTry || null })} />}
     </>
   )
 }

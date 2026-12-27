@@ -76,9 +76,19 @@ public partial class ErpDb
         // A step called "Packaging" says little without its job or product.
         if (e.Entity is JobStep s) return $"{await Text(e.Metadata.FindProperty(nameof(JobStep.JobId))!, s.JobId, cancel)} · {s.Name}";
         if (e.Entity is RoutingStepRow r) return $"{await Text(e.Metadata.FindProperty(nameof(RoutingStepRow.ItemId))!, r.ItemId, cancel)} · {r.Name}";
+        if (e.Entity is BomVersion v) return $"{await Text(e.Metadata.FindProperty(nameof(BomVersion.ItemId))!, v.ItemId, cancel)} · v{v.Number}";
+        if (e.Entity is StockPlace place) return (await FindAsync<Warehouse>([place.WarehouseId], cancel))!.Code + (place.Code == "" ? "" : $" / {place.Code}");
+        if (e.Entity is BomLineRow line) return await Text(e.Metadata.FindProperty(nameof(BomLineRow.VersionId))!, line.VersionId, cancel) ?? "";
+        if (e.Entity is StockMovement m) return await Text(e.Metadata.FindProperty(nameof(StockMovement.ItemId))!, m.ItemId, cancel) ?? "";
+        if (e.Entity is SupplierOffer or SupplierOfferLine or PurchaseDecision) return await Parent(e, cancel);
         if (e.Entity is Activity a) return await Text(e.Metadata.FindProperty(nameof(Activity.CustomerId))!, a.CustomerId, cancel) ?? "";
         if (Name(e) is { } own) return own;
-        // Lines, prices and wages have no name of their own, so use the record they belong to.
+        return await Parent(e, cancel);
+    }
+
+    /// <summary>Lines, prices and wages have no name of their own, so use the record they belong to.</summary>
+    private async Task<string> Parent(EntityEntry e, CancellationToken cancel)
+    {
         foreach (var fk in e.Metadata.GetForeignKeys())
             if (e.CurrentValues[fk.Properties[0]] is { } id && await FindAsync(fk.PrincipalEntityType.ClrType, [id], cancel) is { } parent && await Label(Entry(parent), cancel) is { Length: > 0 } name) return name;
         return "";

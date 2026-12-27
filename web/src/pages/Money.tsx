@@ -49,7 +49,7 @@ function Side({ data, customers, onBill, onPay, onStatement, reload }: {
   const mine = (p: Party) => (p.customerId !== null) === customers
   const documents = data.documents.filter(d => mine(d) && (closed || d.open > 0))
   const accounts = data.accounts.filter(mine)
-  const empty: BillBody = { number: '', customerId: customers ? 0 : null, supplierId: customers ? null : 0, purchaseOrderId: null, date: meta.today, dueDate: addDays(meta.today, 30), currency: 'TRY', net: 0, vat: 0, note: '' }
+  const empty: BillBody = { number: '', customerId: customers ? 0 : null, supplierId: customers ? null : 0, purchaseOrderId: null, subcontractId: null, date: meta.today, dueDate: addDays(meta.today, 30), currency: 'TRY', net: 0, vat: 0, note: '' }
   return (
     <>
       <dl className="spaced"><div><dt>{t('money.open')}</dt><dd>{money(sum.open)} TRY</dd></div><div><dt>{t('money.overdue')}</dt><dd className={sum.overdue > 0 ? 'late' : ''}>{money(sum.overdue)} TRY</dd></div><div><dt>{t('money.next7')}</dt><dd>{money(sum.next7Days)} TRY</dd></div></dl>
@@ -66,7 +66,7 @@ function Side({ data, customers, onBill, onPay, onStatement, reload }: {
         <h2>{t('money.toBill')}</h2><p className="muted">{t('money.toBillHint')}</p>
         <Table head={[t('money.purchase'), t('supplier'), '#' + t('money.net'), '']}>
           {data.toBill.map(x => <tr key={x.number + x.currency}><td><b>{x.number}</b></td><td>{x.supplier}</td><td className="n">{price(x.net)} {x.currency}</td>
-            <td className="n"><button onClick={() => onBill({ ...empty, supplierId: x.supplierId, purchaseOrderId: x.purchaseOrderId, currency: x.currency, net: x.net, dueDate: addDays(meta.today, x.paymentDays) })}>{t('money.enterBill')}</button></td></tr>)}
+            <td className="n"><button onClick={() => onBill({ ...empty, supplierId: x.supplierId, purchaseOrderId: x.purchaseOrderId, subcontractId: x.subcontractId, currency: x.currency, net: x.net, dueDate: addDays(meta.today, x.paymentDays) })}>{t('money.enterBill')}</button></td></tr>)}
         </Table></>}
 
       <div className="title"><h2>{t('money.documents')}</h2><span className="inline"><label className="check"><input type="checkbox" checked={closed} onChange={e => setClosed(e.target.checked)} />{t('money.showPaid')}</label>
@@ -89,7 +89,7 @@ function BillForm({ bill, onClose, onDone }: { bill: BillBody & { id?: number };
   const customer = bill.customerId !== null
   const list = (customer ? meta.customers : meta.suppliers).filter(x => x.active || x.id === (bill.customerId ?? bill.supplierId))
   const fields: FieldSpec<BillBody>[] = [
-    { key: customer ? 'customerId' : 'supplierId', label: t(customer ? 'customer' : 'supplier'), options: list.map(x => [x.id, x.name]), when: () => !bill.purchaseOrderId },
+    { key: customer ? 'customerId' : 'supplierId', label: t(customer ? 'customer' : 'supplier'), options: list.map(x => [x.id, x.name]), when: () => !bill.purchaseOrderId && !bill.subcontractId },
     { key: 'number', label: t('money.number'), hint: customer ? t('money.debtHint') : undefined }, { key: 'date', label: t('date'), type: 'date' }, { key: 'dueDate', label: t('money.due'), type: 'date' },
     { key: 'currency', label: t('currency'), options: ['TRY', ...meta.currencies].map(c => [c, c]) }, { key: 'net', label: t('money.net'), type: 'number', step: 0.01 }, { key: 'vat', label: t('money.vat'), type: 'number', step: 0.01 }, { key: 'note', label: t('money.note'), optional: true },
   ]

@@ -25,9 +25,11 @@ public class DocumentBuilder(ErpDb db, PlanningService planning)
         var job = await db.Jobs.AsNoTracking().Include(j => j.Item!.Department).SingleOrDefaultAsync(j => j.Id == id);
         if (job is null) return null;
         var company = await db.Settings.SingleAsync();
-        var date = planning.Today;
-        var parts = await (from b in db.BomLines join i in db.Items on b.ComponentId equals i.Id
-                           where b.ParentId == job.ItemId && b.ValidFrom <= date && (b.ValidTo == null || b.ValidTo > date) orderby b.Id select new { b, i }).ToListAsync();
+        var version = job.BomVersionId is null ? BomService.On(await new BomService(db, planning).Versions(job.ItemId), planning.Today) : await db.BomVersions.FindAsync(job.BomVersionId);
+        var parts = await (from b in db.BomLines join i in db.Items on b.ComponentId equals i.Id where version != null && b.VersionId == version.Id orderby b.Id select new { b, i }).ToListAsync();
+        var needed = parts.Select(p => p.i.Id).ToList();
+        var shelves = (await db.StockMovements.Where(m => needed.Contains(m.ItemId)).GroupBy(m => new { m.ItemId, m.PlaceId }).Where(g => g.Sum(m => m.Quantity) > 0).Select(g => g.Key).ToListAsync()).ToLookup(x => x.ItemId, x => x.PlaceId);
+        var places = await db.Places.Include(p => p.Warehouse).ToDictionaryAsync(p => p.Id, p => PlaceName(p));
         var steps = await db.JobSteps.AsNoTracking().Include(s => s.WorkCenter).Include(s => s.Line).Where(s => s.JobId == id).OrderBy(s => s.Sequence).ToListAsync();
         var item = job.Item!;
         return new PrintDocument(company.CompanyName, company.Address, l.T("İş Emri", "Job Card"), job.Number,
@@ -38,16 +40,19 @@ public class DocumentBuilder(ErpDb db, PlanningService planning)
                 (l.T("Başlangıç", "Start"), l.Date(job.PlannedStart)),
                 (l.T("Bitiş", "Finish"), l.Date(job.PlannedFinish)),
                 (l.T("Sipariş", "For order"), job.MadeFor == "" ? l.T("Stok", "Stock") : job.MadeFor),
+                (l.T("Ürün ağacı", "Parts list"), version is null ? "-" : l.T($"Sürüm {version.Number}", $"Version {version.Number}")),
             ],
             [
-                new(l.T("Malzemeler", "Materials"), [l.T("Kod", "Code"), l.T("Ad", "Name"), l.T("Miktar", "Quantity"), l.T("Birim", "Unit"), l.T("Verildi", "Issued")],
-                    [3.5, 6.5, 3, 2, 2], parts.Select(p => new[] { p.i.Code, l.Name(p.i), l.Number(Needed(p.b, p.i, job.Quantity)), l.Unit(p.i.StockUnit), "☐" }).ToList(), [2]),
+                new(l.T("Malzemeler", "Materials"), [l.T("Kod", "Code"), l.T("Ad", "Name"), l.T("Raf", "Shelf"), l.T("Miktar", "Quantity"), l.T("Birim", "Unit"), l.T("Verildi", "Issued")],
+                    [3.2, 5, 3.5, 2, 1.5, 1.8], parts.Select(p => new[] { p.i.Code, l.Name(p.i), string.Join(", ", shelves[p.i.Id].Take(3).Select(x => places[x])), l.Number(Needed(p.b, p.i, job.Quantity)), l.Unit(p.i.StockUnit), "☐" }).ToList(), [3]),
                 new(l.T("İşlemler (alt iş emirleri)", "Steps (sub-jobs)"), [l.T("No", "No"), l.T("İşlem", "Step"), l.T("Yer / hat", "Place / line"), l.T("Planlanan saat", "Planned hours"), l.T("Çalışılan saat", "Hours worked"), l.T("Sağlam adet", "Good pieces"), l.T("Teslim alan", "Taken over by")],
                     [1.1, 4, 4.1, 2, 2, 1.8, 2], steps.Select(x => new[] { x.Sequence.ToString(), l.T(x.Name, x.NameEn),
                         x.WorkCenter is null ? l.T("Fason", "Subcontractor") : l.T(x.WorkCenter.Name, x.WorkCenter.NameEn) + (x.Line is null ? "" : $" / {l.T(x.Line.Name, x.Line.NameEn)}"),
                         x.WorkCenter is null ? $"{x.SubcontractDays} {l.T("gün", "days")}" : l.Number(x.SetupHours + x.RunHoursPerUnit * job.Quantity, "0.0"), "", x.GoodQuantity is { } n ? l.Number(n) : "", "" }).ToList(), [3]),
             ], null, [], [l.T("Teslim eden", "Issued by"), l.T("Çalışan", "Worker"), l.T("Kontrol", "Checked by")]);
     }
+
+    public static string PlaceName(StockPlace p) => p.Code == "" ? p.Warehouse!.Code : $"{p.Warehouse!.Code} / {p.Code}";
 
     public static decimal Needed(BomLineRow line, ItemRow component, decimal quantity)
     {
@@ -81,6 +86,64 @@ public class DocumentBuilder(ErpDb db, PlanningService planning)
             l.T("Toplam: ", "Total: ") + string.Join(" + ", totals),
             [l.T("Lütfen siparişi ve varış tarihini yazılı olarak onaylayın.", "Please confirm this order and the arrival date in writing.")],
             [l.T("Onaylayan", "Approved by")]);
+    }
+
+    /// <summary>Asks one supplier for a quote. It names no other supplier and no price.</summary>
+    public async Task<PrintDocument?> QuoteRequest(int id, int supplierId, string? lang)
+    {
+        var l = For(lang);
+        var r = await db.PurchaseRequests.AsNoTracking().Include(x => x.Lines).ThenInclude(x => x.Item).SingleOrDefaultAsync(x => x.Id == id);
+        var supplier = await db.Suppliers.FindAsync(supplierId);
+        if (r is null || supplier is null) return null;
+        var company = await db.Settings.SingleAsync();
+        var codes = await db.SupplierParts.Where(p => p.SupplierId == supplierId).ToDictionaryAsync(p => p.ItemId, p => p.SupplierItemCode);
+        return new PrintDocument(company.CompanyName, company.Address, l.T("Teklif İsteği", "Request for Quotation"), r.Number,
+            [
+                (l.T("Tedarikçi", "Supplier"), $"{supplier.Name} ({supplier.Code})"),
+                (l.T("Tarih", "Date"), l.Date(planning.Today)),
+                (l.T("İhtiyaç tarihi", "Needed by"), l.Date(r.NeededBy)),
+            ],
+            [
+                new(null, [l.T("Kodunuz", "Your code"), l.T("Ürün", "Item"), l.T("Miktar", "Quantity"), l.T("Birim fiyat", "Unit price"), l.T("Hazır olma (gün)", "Ready in (days)")], [3, 6, 3, 3, 2.5],
+                    r.Lines.OrderBy(x => x.Id).Select(x => new[] { codes.GetValueOrDefault(x.ItemId, ""), $"{l.Name(x.Item!)} ({x.Item!.Code})", $"{l.Number(x.Quantity / x.Item.PurchaseToStock, "#,0.##")} {l.Unit(x.Item.PurchaseUnit)}", "", "" }).ToList(), [2]),
+            ],
+            null,
+            [l.T("Lütfen birim fiyatı, para birimini, teslim şeklini, en az sipariş miktarını ve teklifin geçerlilik tarihini yazın.", "Please state the unit price, currency, delivery terms, minimum order quantity and how long your quote is valid.")],
+            [l.T("İsteyen", "Requested by")]);
+    }
+
+    /// <summary>Goes with the pieces to the subcontractor. The official e-İrsaliye for it is not written yet.</summary>
+    public async Task<PrintDocument?> SubcontractSlip(int id, string? lang)
+    {
+        var l = For(lang);
+        var s = await db.Subcontracts.AsNoTracking().Include(x => x.Supplier).Include(x => x.JobStep!.Job!.Item).SingleOrDefaultAsync(x => x.Id == id);
+        if (s is null) return null;
+        var company = await db.Settings.SingleAsync();
+        var item = s.JobStep!.Job!.Item!;
+        return new PrintDocument(company.CompanyName, company.Address, l.T("Fason Sevk Fişi", "Subcontracting Slip"), s.Number,
+            [
+                (l.T("Fasoncu", "Subcontractor"), $"{s.Supplier!.Name} ({s.Supplier.Code})"),
+                (l.T("İş emri", "Job"), s.JobStep.Job.Number),
+                (l.T("Yapılacak işlem", "Work to do"), l.T(s.JobStep.Name, s.JobStep.NameEn)),
+                (l.T("Gönderildi", "Sent"), l.Date(s.SentOn)),
+                (l.T("Dönüş tarihi", "Due back"), l.Date(s.DueOn)),
+            ],
+            [new(null, [l.T("Kod", "Code"), l.T("Ürün", "Product"), l.T("Gönderilen", "Sent"), l.T("Sağlam dönen", "Good back"), l.T("Bozuk dönen", "Spoiled back")], [3.5, 6, 2.6, 2.6, 2.6], [[item.Code, l.Name(item), $"{l.Number(s.Quantity)} {l.Unit(item.StockUnit)}", "", ""]], [2])],
+            null, [.. Note(s.Note), l.T("Bu fiş e-İrsaliye yerine geçmez.", "This slip does not replace the official e-İrsaliye.")], [l.T("Teslim eden", "Handed over by"), l.T("Teslim alan", "Received by")]);
+    }
+
+    /// <summary>The list to walk along the shelves with. The recorded quantity is not on it, so that people really count.</summary>
+    public async Task<PrintDocument?> CountList(int id, string? lang)
+    {
+        var l = For(lang);
+        var c = await db.CountSheets.AsNoTracking().Include(x => x.Warehouse).Include(x => x.Lines).ThenInclude(x => x.Item).Include(x => x.Lines).ThenInclude(x => x.Place).Include(x => x.Lines).ThenInclude(x => x.Lot).AsSplitQuery().SingleOrDefaultAsync(x => x.Id == id);
+        if (c is null) return null;
+        var company = await db.Settings.SingleAsync();
+        return new PrintDocument(company.CompanyName, company.Address, l.T("Sayım Listesi", "Count List"), c.Number,
+            [(l.T("Depo", "Warehouse"), $"{c.Warehouse!.Code}  {l.T(c.Warehouse.Name, c.Warehouse.NameEn)}"), (l.T("Başlangıç", "Started"), l.Date(c.StartedOn))],
+            [new(null, [l.T("Raf", "Shelf"), l.T("Kod", "Code"), l.T("Ad", "Name"), l.T("Parti / seri no", "Batch / serial no"), l.T("Birim", "Unit"), l.T("Sayılan", "Counted")], [2.6, 3.4, 5, 2.8, 1.5, 2.4],
+                c.Lines.OrderBy(x => x.Place!.Code).ThenBy(x => x.Item!.Code).ThenBy(x => x.LotId).Select(x => new[] { x.Place!.Code == "" ? "-" : x.Place.Code, x.Item!.Code, l.Name(x.Item), x.Lot?.Number ?? "", l.Unit(x.Item.StockUnit), "" }).ToList(), [])],
+            null, [], [l.T("Sayan", "Counted by"), l.T("Kontrol", "Checked by")]);
     }
 
     public async Task<PrintDocument?> Quote(int id, string? lang)
@@ -150,9 +213,10 @@ public class DocumentBuilder(ErpDb db, PlanningService planning)
         if (d is null) return null;
         var company = await db.Settings.SingleAsync();
         var c = d.Order!.Customer!;
+        var delivery = d.DespatchId is null ? null : await db.Despatches.FindAsync(d.DespatchId);
         var charges = d.CancellationId is null ? null : (await db.Cancellations.AsNoTracking().Include(x => x.Charges).SingleAsync(x => x.Id == d.CancellationId)).Charges;
         var lines = charges?.OrderBy(x => x.Id).Select(x => new UblLine(x.Code, x.Name, x.Quantity, x.Unit, x.UnitPrice, x.VatPct, "")).ToList()
-            ?? [new UblLine(d.Order.Item!.Code, l.Name(d.Order.Item), d.Order.Quantity, d.Order.Item.StockUnit, d.Order.UnitPrice, d.Net == 0 ? 0 : Math.Round(d.Vat / d.Net * 100, 2), "")];
+            ?? [new UblLine(d.Order.Item!.Code, l.Name(d.Order.Item), delivery?.Quantity ?? d.Order.Quantity, d.Order.Item.StockUnit, d.Order.UnitPrice, d.Net == 0 ? 0 : Math.Round(d.Vat / d.Net * 100, 2), "")];
         return new PrintDocument(company.CompanyName, company.Address, d.Kind switch { InvoiceKind.EArchive => "e-Arşiv", InvoiceKind.Export => l.T("e-Fatura (ihracat)", "e-Fatura (export)"), _ => "e-Fatura" }, d.Number,
             [
                 (l.T("Alıcı", "Buyer"), c.Name),
@@ -184,7 +248,7 @@ public class DocumentBuilder(ErpDb db, PlanningService planning)
                 (l.T("Sürücü / plaka", "Driver / plate"), d.DriverLastName == "" ? "-" : $"{d.DriverFirstName} {d.DriverLastName} / {d.Plate}"),
                 (l.T("Taşıyıcı", "Carrier"), d.CarrierName == "" ? l.T("Kendi aracımız", "Own vehicle") : d.CarrierName),
             ],
-            [new(null, [l.T("Kod", "Code"), l.T("Ürün", "Product"), l.T("Miktar", "Quantity")], [4, 9, 4], [[item.Code, l.Name(item), $"{l.Number(d.Order.Quantity)} {l.Unit(item.StockUnit)}"]], [2])],
+            [new(null, [l.T("Kod", "Code"), l.T("Ürün", "Product"), l.T("Miktar", "Quantity")], [4, 9, 4], [[item.Code, l.Name(item), $"{l.Number(d.Quantity)} {l.Unit(item.StockUnit)}"]], [2])],
             null, StatusNote(d, l), [l.T("Teslim eden", "Handed over by"), l.T("Teslim alan", "Received by")]);
     }
 
