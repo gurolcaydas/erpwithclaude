@@ -6,6 +6,7 @@ What users notice, newest first. There is no numbered release yet.
 
 ### Added
 
+- A dashboard as the first page: what needs attention for your role, the next deliveries and shipments, how busy the lines are, and sales for roles that may see costs
 - Bills of materials with sub-parts at any depth, stock cards with pictures, supplier codes, lead times and dated price lists
 - Planning that orders materials as late as possible, and shows the effect of a late shipment before saving
 - Production jobs with steps on several lines, shifts, a calendar and a Saturday suggestion

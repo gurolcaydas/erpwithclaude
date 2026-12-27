@@ -59,6 +59,7 @@ app.UseRateLimiter();
 
 var api = app.MapGroup("/api").RequireAuthorization();
 api.MapAuth();
+api.MapDashboard();
 api.MapProducts();
 api.MapPlan();
 api.MapOrders();

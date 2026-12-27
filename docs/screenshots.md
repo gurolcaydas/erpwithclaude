@@ -2,7 +2,13 @@
 
 All companies, people and numbers are invented sample data. To click through it yourself, see [Installation](install.md).
 
-[Sales](#sales) · [Customers](#customers) · [Production](#production) · [Supply and stock](#supply-and-stock) · [Money](#money) · [Control](#control) · [Turkish](#turkish)
+[Dashboard](#dashboard) · [Sales](#sales) · [Customers](#customers) · [Production](#production) · [Supply and stock](#supply-and-stock) · [Money](#money) · [Control](#control) · [Turkish](#turkish)
+
+## Dashboard
+
+The first page. Each role sees the work it can act on; sales figures need the permission to see costs.
+
+![Dashboard](images/dashboard.png)
 
 ## Sales
 

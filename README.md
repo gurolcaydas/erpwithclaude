@@ -12,6 +12,7 @@ An ERP for assembly manufacturers in Türkiye: orders, planning, production, sup
 
 | Area | What you can do |
 |---|---|
+| Dashboard | What needs attention for your role, next deliveries and shipments, busy and free lines |
 | Sales | Quotes that become orders, prices per customer, currency and quantity, cancellation charges |
 | Planning | Products made of sub-parts at any depth. Materials are ordered as late as possible, and a late shipment shows which orders it moves |
 | Production | Jobs that pass from line to paint shop to packaging, shifts per line, a calendar of busy and free weeks, machine maintenance |
