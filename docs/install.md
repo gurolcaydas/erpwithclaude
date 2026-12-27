@@ -42,6 +42,7 @@ Install [Docker Engine](https://docs.docker.com/engine/install/) with the Compos
 | Start | `sh start.sh` | `docker compose up --build --detach` |
 | Stop, keep the data | `sh start.sh stop` | `docker compose stop` |
 | Delete everything entered and go back to the sample data | `sh start.sh reset` | `docker compose down -v` |
+| Delete everything entered and start empty, for [your own data](migrate.md) | `sh start.sh empty` | See [Moving your data](migrate.md#1-start-without-the-sample-factory) |
 
 **Update:** download the new ZIP, unpack it and start it the same way. Your data stays, because Docker keeps it outside the folder. If you changed `.env`, copy your old one into the new folder first. Some updates change the database in a way that cannot be undone.
 
@@ -52,6 +53,7 @@ They are in the file `.env`, which the first start makes from `.env.example`. Fi
 | Setting | Meaning |
 |---|---|
 | `DEMO_PASSWORD` | Password of all demo users. Used only when the sample data is loaded, so a change needs a reset. |
+| `START_WITH` | `sample` for the invented factory, `empty` for your own data. Used only at the first start, so a change needs a reset. |
 | `DB_PASSWORD` | Password of the database. Stored at the first start, so a change needs a reset. |
 | `ERP_PORT` | The number in `http://localhost:8080` |
 

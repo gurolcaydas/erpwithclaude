@@ -6,6 +6,8 @@ What users notice, newest first. There is no numbered release yet.
 
 ### Added
 
+- Excel import for departments, suppliers, parts, bills of materials, prices and stock, with a check before saving
+- A start without sample data (`sh start.sh empty`), and a guide for moving your own data in English and Turkish
 - Bills of materials with sub-parts at any depth, stock cards with pictures, supplier codes, lead times and dated price lists
 - Planning that orders materials as late as possible, and shows the effect of a late shipment before saving
 - Production jobs with steps on several lines, shifts, a calendar and a Saturday suggestion

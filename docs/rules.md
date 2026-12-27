@@ -63,6 +63,14 @@ The rules behind the plan, the costs, the documents and the books. Read this bef
 - Wages, depreciation, rent and bank costs are typed by hand.
 - **These are not official books.** There is no e-Defter and no year-end closing, and entry numbers are not official journal numbers. An accountant must confirm the accounts and the method before real use.
 
+## Excel import
+
+- One file is all or nothing: with one problem, nothing is saved. The preview does the full work and takes it back, so it shows what will happen.
+- Known codes are updated, new ones added, nothing is deleted. An empty cell keeps the present value.
+- Stock is loaded as a count, so the difference becomes a stock movement. Changed prices and BOM lines end the old one and start a new one, as on the screens.
+- A number typed as text that can be read in two ways, such as `1.250`, is refused, not guessed.
+- Only administrators can import. [How to move your data](migrate.md)
+
 ## Barcodes
 
 - Labels are PDFs. The scan page works with a hand scanner, typing, or a phone camera. Browsers allow the camera only over https (or on localhost).

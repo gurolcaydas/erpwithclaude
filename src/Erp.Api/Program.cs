@@ -17,6 +17,8 @@ builder.Services.AddScoped<MoneyService>();
 builder.Services.AddScoped<LedgerService>();
 builder.Services.AddScoped<StockService>();
 builder.Services.AddScoped<EDocumentService>();
+builder.Services.AddScoped<ExcelImport>();
+builder.Services.AddScoped<ExcelTemplate>();
 builder.Services.AddEDocumentGateway(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -73,6 +75,7 @@ api.MapMaintenance();
 api.MapCrm();
 api.MapAccounting();
 api.MapRecords();
+api.MapImport();
 api.MapLogs();
 api.MapSupply();
 api.MapJobs();
@@ -84,7 +87,11 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<ErpDb>();
     await db.Database.MigrateAsync();
     if (app.Configuration["Demo:Password"] is { Length: > 0 } password)
-        await DemoData.Seed(db, scope.ServiceProvider.GetRequiredService<PlanningService>(), scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>(), password);
+    {
+        var (planning, hasher) = (scope.ServiceProvider.GetRequiredService<PlanningService>(), scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>());
+        if (app.Configuration["Demo:Start"] == "empty") await DemoData.SeedEmpty(db, planning, hasher, password);
+        else await DemoData.Seed(db, planning, hasher, password);
+    }
 }
 app.Run();
 

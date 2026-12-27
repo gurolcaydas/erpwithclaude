@@ -10,6 +10,26 @@ namespace Erp.Api.Data;
 /// </summary>
 public static class DemoData
 {
+    /// <summary>For starting with a factory's own data: one administrator, the fixed holidays, and nothing else.</summary>
+    public static async Task SeedEmpty(ErpDb db, PlanningService planning, IPasswordHasher<AppUser> hasher, string password)
+    {
+        if (await db.Items.AnyAsync() || await db.Users.AnyAsync()) return;
+        var user = new AppUser { Email = "admin@demo.local", Name = "Yönetici", Role = Role.Admin };
+        user.PasswordHash = hasher.HashPassword(user, password);
+        db.AddRange(user, new Settings { CompanyName = "Şirketim / My company", OvertimePct = 50 });
+        AddHolidays(db, planning.Today);
+        await db.SaveChangesAsync();
+    }
+
+    private static void AddHolidays(ErpDb db, DateOnly today)
+    {
+        // Fixed-date holidays only. The two religious holidays move every year and have to be entered.
+        for (var year = today.Year; year <= today.Year + 1; year++)
+            foreach (var (month, dayOfMonth, name) in new[] { (1, 1, "Yılbaşı"), (4, 23, "Ulusal Egemenlik ve Çocuk Bayramı"), (5, 1, "Emek ve Dayanışma Günü"), (5, 19, "Gençlik ve Spor Bayramı"),
+                         (7, 15, "Demokrasi ve Millî Birlik Günü"), (8, 30, "Zafer Bayramı"), (10, 29, "Cumhuriyet Bayramı") })
+                db.Add(new Holiday { Date = new DateOnly(year, month, dayOfMonth), Name = name });
+    }
+
     public static async Task Seed(ErpDb db, PlanningService planning, IPasswordHasher<AppUser> hasher, string password)
     {
         if (await db.Items.AnyAsync() || await db.Users.AnyAsync()) return;
@@ -28,11 +48,7 @@ public static class DemoData
         }
         db.Add(new Settings { CompanyName = "Demo Bisiklet A.Ş. (örnek veri / sample data)", TaxNumber = "1234567890", TaxOffice = "Örnek", Street = "Örnek Sanayi Bölgesi 1. Cadde No:1", District = "Nilüfer", City = "Bursa", PostalCode = "16140", Email = "muhasebe@demo.example", OverheadPct = 25, OvertimePct = 50 });
         db.AddRange(new ExchangeRateRow { Currency = "USD", RateToTry = 45, ValidFrom = start }, new ExchangeRateRow { Currency = "EUR", RateToTry = 52, ValidFrom = start });
-        // Fixed-date holidays only. The two religious holidays move every year and have to be entered.
-        for (var year = today.Year; year <= today.Year + 1; year++)
-            foreach (var (month, dayOfMonth, name) in new[] { (1, 1, "Yılbaşı"), (4, 23, "Ulusal Egemenlik ve Çocuk Bayramı"), (5, 1, "Emek ve Dayanışma Günü"), (5, 19, "Gençlik ve Spor Bayramı"),
-                         (7, 15, "Demokrasi ve Millî Birlik Günü"), (8, 30, "Zafer Bayramı"), (10, 29, "Cumhuriyet Bayramı") })
-                db.Add(new Holiday { Date = new DateOnly(year, month, dayOfMonth), Name = name });
+        AddHolidays(db, today);
 
         var wheels = new Department { Code = "WHEEL", Name = "Tekerlek Bölümü", NameEn = "Wheel division" };
         var frames = new Department { Code = "FRAME", Name = "Kadro Bölümü", NameEn = "Frame division" };
